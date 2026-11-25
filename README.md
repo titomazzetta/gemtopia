@@ -1090,6 +1090,7 @@ scripts/
 ├── test-adopt.mjs             add -> playable, and what to say
 ├── test-search-fields.mjs     what actually leaves the browser
 ├── test-write-surface.mjs     every write this app can send
+├── test-discogs-path.mjs      where a signed request can go: ids, segments, the address parsed back
 ├── test-playback-errors.mjs   whose fault a failed clip is
 ├── test-playback-watchdog.mjs a clip that never starts, and the first press
 ├── test-crate-freshness.mjs   when to look for new records
@@ -1136,6 +1137,7 @@ src/
 │   ├── roles.ts               who may do what on a shared set: Listen · Add · Full control
 │   ├── sleeve.ts              a scanned photo: the read, the searches it earns, the ranking
 │   ├── discogs.ts             signed client, graph traversal, search, writes
+│   ├── discogsPath.ts         every address on api.discogs.com, built from checked parts and parsed back
 │   ├── dig.ts                 links-first dig: versions, credits, artist, label, style, era
 │   ├── digLinks.ts            which credits to follow, how a version reads
 │   ├── mixing.ts              beatmatch maths, deck presets, set sequencing
@@ -1205,6 +1207,7 @@ npm run test:recent     # 12
 npm run test:adopt      # 15
 npm run test:search     # 13
 npm run test:writes     # 7
+npm run test:discogs-path # 14 — where the Discogs client's signed requests can go: ids checked, one encoded segment each, the address parsed back
 npm run test:playback   # 12
 npm run test:watchdog   # 24
 npm run test:freshness  # 18
@@ -1239,9 +1242,9 @@ npm run test:collab-view # 11
 npm run test:chat       # 40
 npm run test:audit-gate # 15
 npm run test:envelope   # 21 — chat encryption: tamper, AAD, rotation
-npm run test:db-tls     # 11 — 944 offline in all
+npm run test:db-tls     # 11 — 958 offline in all
 npm run test:source-text # every tracked text file, for hidden characters
-npm run test:api        # 213 checks, needs a running server + Postgres
+npm run test:api        # 216 checks, needs a running server + Postgres
 npm run e2e             # 146 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
 npm run typecheck
 npm run lint
@@ -1272,6 +1275,20 @@ second scan, with filter chips selected, found what the first never saw: the
 count inside a selected chip sits on the chip's own green tint, where a quiet
 grey is 4 to 1. It turns to the dimmer accent now, and the test reads every
 button that can carry a tint for a quiet grey written so that it can't change.
+
+**`test-discogs-path.mjs`** pins where the Discogs client's signed requests can
+go, and exists because a scanner got smarter. In November 2026 CodeQL learned to
+follow a value through a `zod` schema and raised two critical request-forgery
+alerts on code that hadn't changed in weeks: a release id from a request body
+reaches the address of a signed request. It was right about the flow and
+couldn't know the schema only lets a positive integer through. Dismissing them
+would have been defensible. Instead the client stopped depending on its callers:
+an id is a positive whole number or there is no request, anything that varies is
+one encoded segment, and the finished address is parsed back and must be
+`api.discogs.com` and the very path that was written. The test checks those
+rules, throws four thousand hostile names at them, and reads `discogs.ts` for a
+path built any other way. Every address the server asks Discogs for was recorded
+before and after the change: identical.
 
 **`test-env.mjs`** covers the configuration contract, and exists because of a
 bug that reached a user on their very first run. Every optional field rejected a
