@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { buildAuthHeader, parseTokenResponse } from "./oauth1";
 import type { Credit, MasterVersion } from "./digLinks";
+import { apiUrl, countParam, idSegment, nameSegment } from "./discogsPath";
 import { env, USER_AGENT } from "./env";
 import { folderIdOf } from "./folderId";
 import type {
@@ -13,7 +14,10 @@ import type {
   YouTubeVideo,
 } from "./types";
 
-const API = "https://api.discogs.com";
+/** Discogs returns at most a hundred rows a page; nothing here asks for more. */
+const MAX_PER_PAGE = 100;
+/** A sanity bound, not a product limit: the routes set those. */
+const MAX_PAGE = 100_000;
 
 export class DiscogsError extends Error {
   constructor(
@@ -35,15 +39,22 @@ interface UserToken {
   tokenSecret: string;
 }
 
+/**
+ * Every read goes through here, and takes a *path*: the origin is not the
+ * caller's to give. `apiUrl` (lib/discogsPath.ts) turns the path into the
+ * address and refuses anything that would not be api.discogs.com, exactly as
+ * written. The same string is signed and fetched.
+ */
 async function signedFetch(
   method: "GET" | "POST",
-  url: string,
+  path: string,
   user?: UserToken,
   extraOAuth: Record<string, string> = {},
 ): Promise<Response> {
+  const address = apiUrl(path);
   const authorization = buildAuthHeader(
     method,
-    url,
+    address,
     {
       consumerKey: env.DISCOGS_CONSUMER_KEY,
       consumerSecret: env.DISCOGS_CONSUMER_SECRET,
@@ -53,7 +64,7 @@ async function signedFetch(
     extraOAuth,
   );
 
-  const response = await fetch(url, {
+  const response = await fetch(address, {
     method,
     headers: {
       Authorization: authorization,
@@ -86,14 +97,15 @@ async function writeRequest(
   path: string,
   user: UserToken,
 ): Promise<void> {
-  const authorization = buildAuthHeader(method, `${API}${path}`, {
+  const address = apiUrl(path);
+  const authorization = buildAuthHeader(method, address, {
     consumerKey: env.DISCOGS_CONSUMER_KEY,
     consumerSecret: env.DISCOGS_CONSUMER_SECRET,
     token: user.token,
     tokenSecret: user.tokenSecret,
   });
 
-  const response = await fetch(`${API}${path}`, {
+  const response = await fetch(address, {
     method,
     headers: {
       Authorization: authorization,
@@ -128,7 +140,7 @@ async function getJson<T>(
   user: UserToken,
   schema: z.ZodType<T>,
 ): Promise<T> {
-  const response = await signedFetch("GET", `${API}${path}`, user);
+  const response = await signedFetch("GET", path, user);
 
   if (!response.ok) {
     // Never echo the upstream body back to the browser — it can contain
@@ -158,7 +170,7 @@ export async function requestToken(callbackUrl: string): Promise<{
 }> {
   const response = await signedFetch(
     "GET",
-    `${API}/oauth/request_token`,
+    "/oauth/request_token",
     undefined,
     { oauth_callback: callbackUrl },
   );
@@ -190,7 +202,7 @@ export async function accessToken(params: {
 }): Promise<{ token: string; tokenSecret: string }> {
   const response = await signedFetch(
     "POST",
-    `${API}/oauth/access_token`,
+    "/oauth/access_token",
     { token: params.requestToken, tokenSecret: params.requestSecret },
     { oauth_verifier: params.verifier },
   );
@@ -493,8 +505,8 @@ export async function getCollectionPage(
   perPage = 100,
 ): Promise<CollectionPage<ReleaseSummary>> {
   const path =
-    `/users/${encodeURIComponent(username)}/collection/folders/0/releases` +
-    `?page=${page}&per_page=${perPage}&sort=added&sort_order=desc`;
+    `/users/${nameSegment(username)}/collection/folders/0/releases` +
+    `?page=${countParam(page, MAX_PAGE)}&per_page=${countParam(perPage, MAX_PER_PAGE)}&sort=added&sort_order=desc`;
 
   const data = await getJson(path, user, collectionSchema);
   /*
@@ -532,7 +544,7 @@ export async function getCollectionFolders(
   username: string,
 ): Promise<CollectionFolder[]> {
   const data = await getJson(
-    `/users/${encodeURIComponent(username)}/collection/folders`,
+    `/users/${nameSegment(username)}/collection/folders`,
     user,
     foldersSchema,
   );
@@ -550,8 +562,8 @@ export async function getWantlistPage(
   perPage = 100,
 ): Promise<CollectionPage<ReleaseSummary>> {
   const path =
-    `/users/${encodeURIComponent(username)}/wants` +
-    `?page=${page}&per_page=${perPage}&sort=added&sort_order=desc`;
+    `/users/${nameSegment(username)}/wants` +
+    `?page=${countParam(page, MAX_PAGE)}&per_page=${countParam(perPage, MAX_PER_PAGE)}&sort=added&sort_order=desc`;
 
   const data = await getJson(path, user, wantlistSchema);
   return {
@@ -569,7 +581,7 @@ export async function getRelease(
   user: UserToken,
   releaseId: number,
 ): Promise<ReleaseDetail> {
-  const data = await getJson(`/releases/${releaseId}`, user, releaseSchema);
+  const data = await getJson(`/releases/${idSegment(releaseId)}`, user, releaseSchema);
 
   const tracks: Track[] = (data.tracklist ?? [])
     // "index" and "heading" rows are section markers, not playable tracks.
@@ -640,7 +652,7 @@ export async function addToWantlist(
 ): Promise<void> {
   await writeRequest(
     "PUT",
-    `/users/${encodeURIComponent(username)}/wants/${releaseId}`,
+    `/users/${nameSegment(username)}/wants/${idSegment(releaseId)}`,
     user,
   );
 }
@@ -665,7 +677,7 @@ export async function addToCollection(
 ): Promise<void> {
   await writeRequest(
     "POST",
-    `/users/${encodeURIComponent(username)}/collection/folders/1/releases/${releaseId}`,
+    `/users/${nameSegment(username)}/collection/folders/1/releases/${idSegment(releaseId)}`,
     user,
   );
 }
@@ -677,7 +689,7 @@ export async function removeFromWantlist(
 ): Promise<void> {
   await writeRequest(
     "DELETE",
-    `/users/${encodeURIComponent(username)}/wants/${releaseId}`,
+    `/users/${nameSegment(username)}/wants/${idSegment(releaseId)}`,
     user,
   );
 }
@@ -902,7 +914,7 @@ export async function getArtistReleases(
 ): Promise<RelatedRelease[]> {
   const keep = roles === "credits" ? CREDIT_ROLES : MAIN_ROLES;
   const data = await getJson(
-    `/artists/${artistId}/releases?per_page=${perPage}&page=${safePage(page)}&sort=year&sort_order=desc`,
+    `/artists/${idSegment(artistId)}/releases?per_page=${countParam(perPage, MAX_PER_PAGE)}&page=${safePage(page)}&sort=year&sort_order=desc`,
     user,
     relatedReleaseSchema,
   );
@@ -935,7 +947,7 @@ export async function getLabelReleases(
   page = 1,
 ): Promise<RelatedRelease[]> {
   const data = await getJson(
-    `/labels/${labelId}/releases?per_page=${perPage}&page=${safePage(page)}`,
+    `/labels/${idSegment(labelId)}/releases?per_page=${countParam(perPage, MAX_PER_PAGE)}&page=${safePage(page)}`,
     user,
     labelReleaseSchema,
   );
@@ -989,7 +1001,7 @@ export async function getReleaseLinks(
   user: UserToken,
   releaseId: number,
 ): Promise<ReleaseLinks> {
-  const data = await getJson(`/releases/${releaseId}`, user, releaseLinksSchema);
+  const data = await getJson(`/releases/${idSegment(releaseId)}`, user, releaseLinksSchema);
   const raw = [
     ...(data.extraartists ?? []),
     ...(data.tracklist ?? []).flatMap((track) => track.extraartists ?? []),
@@ -1033,7 +1045,7 @@ export async function getMasterVersions(
   page = 1,
 ): Promise<MasterVersion[]> {
   const data = await getJson(
-    `/masters/${masterId}/versions?per_page=${perPage}&page=${safePage(page)}`,
+    `/masters/${idSegment(masterId)}/versions?per_page=${countParam(perPage, MAX_PER_PAGE)}&page=${safePage(page)}`,
     user,
     masterVersionsSchema,
   );

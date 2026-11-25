@@ -631,6 +631,58 @@ await check("there is no way to remove from a collection", async () => {
   }
 });
 
+console.log("\nids on their way into a Discogs address");
+
+/*
+ * The first of two locks. A release, artist or label id is the one thing a
+ * caller chooses that ends up in the path of a request signed with their
+ * Discogs token. Each route's schema lets a positive whole number through and
+ * nothing else, and says so with its own 400 — not a 401 or a 502, which
+ * would mean the value got as far as Discogs. The second lock is the client
+ * itself (lib/discogsPath.ts, scripts/test-discogs-path.mjs), which refuses
+ * the same values even if a route ever forgot to.
+ *
+ * A person of their own, so the limits these routes keep are not spent for
+ * the tests around this one.
+ */
+const prober = actor(`prober_${randomBytes(4).toString("hex")}`);
+const refused = (res, what) => {
+  assert.equal(res.status, 400, `${what} was answered ${res.status}`);
+  assert.equal(res.body?.error?.code, "bad_request", `${what} was refused by something other than the route's own check`);
+};
+// JSON has no NaN or Infinity; 1e21 arrives as a number that prints as "1e+21".
+const BENT_IDS = [1.5, -1, 0, 1e21, "249504", "249504/../../oauth/identity", [249504], { id: 249504 }, null, true];
+
+await check("a wantlist or collection write takes a positive whole number and nothing else", async () => {
+  for (const releaseId of BENT_IDS) {
+    const shown = JSON.stringify(releaseId);
+    refused(await prober.call("/api/wantlist", { method: "PUT", body: { releaseId } }), `PUT /api/wantlist with ${shown}`);
+    refused(await prober.call("/api/collection", { method: "POST", body: { releaseId } }), `POST /api/collection with ${shown}`);
+  }
+});
+
+await check("so does taking a record off the wantlist, and a batch of releases", async () => {
+  for (const raw of ["1.5", "-1", "0", "1e21", "249504/../../oauth/identity", "249504%2F..%2F..", "7 OR 1=1", "", "0x10000000000"]) {
+    const res = await prober.call(`/api/wantlist?releaseId=${encodeURIComponent(raw)}`, { method: "DELETE" });
+    refused(res, `DELETE /api/wantlist?releaseId=${raw}`);
+  }
+  for (const ids of ["1,2/../3", "1.5", "1e21", "-4", "0", "1,x"]) {
+    const res = await prober.call(`/api/discogs/releases?ids=${encodeURIComponent(ids)}`);
+    refused(res, `GET /api/discogs/releases?ids=${ids}`);
+  }
+});
+
+await check("and so does a dig's seed: the record, its artists and its labels", async () => {
+  // Three calls: the dig limit is seven a minute.
+  for (const seed of [
+    { releaseId: 1.5 },
+    { releaseId: 1, artistIds: [12, "13/../../oauth/identity"] },
+    { releaseId: 1, labelIds: [1e21] },
+  ]) {
+    refused(await prober.call("/api/dig", { method: "POST", body: { seed } }), `POST /api/dig with seed ${JSON.stringify(seed)}`);
+  }
+});
+
 console.log("\ndiscogs search");
 
 await check("search requires authentication", async () => {

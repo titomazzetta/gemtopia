@@ -119,14 +119,17 @@ check("no removeFromCollection is declared or called anywhere in the source", ()
   }
 });
 
-check("every write path interpolates only the username and the release id", () => {
+check("every write path interpolates only the username and the release id, each through its check", () => {
   // A path that interpolated anything else would mean some other part of a
-  // request could steer where the write lands.
+  // request could steer where the write lands. And each of the two goes in
+  // through lib/discogsPath.ts: the name as one encoded segment, the id as a
+  // positive whole number or not at all (scripts/test-discogs-path.mjs).
   for (const [, path] of writeCalls()) {
     const slots = path.match(/\$\{([^}]*)\}/g) ?? [];
+    assert.equal(slots.length, 2, `a write path with ${slots.length} moving parts: ${path}`);
     for (const slot of slots) {
       assert.ok(
-        /encodeURIComponent\(username\)|releaseId/.test(slot),
+        slot === "${nameSegment(username)}" || slot === "${idSegment(releaseId)}",
         `write path interpolates ${slot}`,
       );
     }
