@@ -90,6 +90,7 @@ a database breach would yield.
 | Modifying session contents | AEAD. Any bit flip invalidates the tag. |
 | **SQL injection** | Every statement uses `$1` placeholders. There is no string concatenation of SQL anywhere in the codebase, and bulk inserts use `unnest($2::text[], …)` rather than building VALUES lists. `lib/db.ts` is the only module that talks to `pg`. |
 | Parameter tampering | Every route parses input with a `.strict()` Zod schema — an unexpected property is a **rejected request**, not a silently ignored one. Covered by "rejects an unknown property". |
+| **Server-side request forgery** (steering where the server's signed requests go) | The server makes HTTP requests to two hosts and a request chooses neither: `api.discogs.com`, written once in code, and the Anthropic endpoint when AI is on, which is deployment configuration (an https origin, checked at boot). No route takes a URL. The Discogs client does not rely on its callers for the rest: it builds every address from checked parts (`lib/discogsPath.ts`). An id is a positive whole number or there is no request; anything that varies is one encoded path segment, never `.` or `..`; and the finished address is parsed back and must be that origin and that exact path, with no credentials and no fragment, before it is signed and fetched. `test-discogs-path.mjs` pins the rules, throws four thousand hostile names at them, and reads the client's source for a path built any other way. §11 has how this came up. |
 | Malicious playlist import | Size-capped at 5 MB, then validated field by field by the same server-side schema as any other write. |
 | Malicious YouTube URI from Discogs | `youtubeId()` parses with `URL`, checks the host against an allow-list, and requires `^[A-Za-z0-9_-]{11}$`. |
 | Bad data reaching the database | Constraints are duplicated in SQL: `clip_key ~ '^[0-9]+:([A-Za-z0-9_-]{11}\|t\.[A-Za-z0-9-]{1,16})$'` (a clip, or a record-only track — `lib/clipKey.ts`), a playlist row has a video exactly when its key is a clip's (`playlist_items_video_matches_key`), `bpm BETWEEN 40 AND 260`, length checks on every text column. Zod is the first line — and also checks a clip's key ends in its own video id — the database is the last. |
@@ -1035,7 +1036,8 @@ npm run test:tempo                    # 37 cases, no server needed
 npm run test:mixing                   # 82 cases, no server needed
 npm run test:folders                  # 24 cases: what a folder name can reach, and what reads it
 npm run test:share-card               # 13 cases: what a share link's card may carry, and where its address comes from
-npm run dev & npm run test:api        # 213 cases: auth, CSRF, IDOR, revocation, privacy, validation
+npm run test:discogs-path             # 14 cases: where the Discogs client's signed requests can go
+npm run dev & npm run test:api        # 216 cases: auth, CSRF, IDOR, revocation, privacy, validation
 ```
 
 `test-api.mjs` forges its own session cookies using `SESSION_SECRET` — which is
@@ -1104,6 +1106,32 @@ client bundle for the placeholder secret and failing if it appears.
 (`security-and-quality`) runs on every pull request to `main` and again weekly;
 the dependency audit runs in CI and again weekly, so an advisory disclosed
 against an already-pinned dependency surfaces even during a quiet month.
+
+**The scanner moves when the pin does not, and a pull request's check sees only
+the pull request.** Two things worth knowing about the control above, both
+learned the direct way. The CodeQL *action* is pinned by commit, but the action
+fetches whichever CodeQL release GitHub is currently rolling out, so the
+analysis of `main` can change with no commit here: the same pin ran 2.27.4 on
+20 November 2026 and 2.27.5 four days later. And the required check on a pull
+request is diff-informed. It reports alerts in the lines the pull request
+changes ("no new alerts in code changed by this pull request"), so an alert a
+newer scanner raises on older code appears on `main` after the next merge,
+whatever that merge was.
+
+That is what happened. CodeQL 2.27.5 began following values through `zod`
+schemas, and the first full analysis with it reported two critical
+request-forgery alerts in a Discogs client that had not changed in weeks: a
+release id from a request body reaches the address of a signed request. The
+flow is real. What a scanner cannot see is that the schema lets only a positive
+integer through, and that the host is a constant; nothing could be steered
+anywhere. The alerts were not dismissed. "Validated by every caller" is a
+weaker arrangement than "checked by the client that holds the token", so the
+client was given its own lock (`lib/discogsPath.ts`, and the request-forgery
+row in §3), every address the server asks Discogs for was recorded before and
+after and compared byte for byte, and the change was scanned with the CodeQL
+release GitHub was running, not the one the pin implies, before it was
+proposed. The weekly scan is what bounds this kind of surprise: without any
+merge, the same alerts would have surfaced within the week.
 
 **The audit gate fails closed, with one narrow, written exception.**
 `scripts/audit-gate.mjs` runs `npm audit` twice: on the whole tree and on
