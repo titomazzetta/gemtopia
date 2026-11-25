@@ -113,6 +113,11 @@ jobs:
       - name: Discogs write-surface tests
         run: npm run test:writes
 
+      # Where the Discogs client's signed requests can go: ids checked, every
+      # moving part one encoded segment, the address parsed back.
+      - name: Discogs path tests
+        run: npm run test:discogs-path
+
       - name: Playback error tests
         run: npm run test:playback
 
