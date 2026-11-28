@@ -1037,6 +1037,7 @@ npm run test:mixing                   # 82 cases, no server needed
 npm run test:folders                  # 24 cases: what a folder name can reach, and what reads it
 npm run test:share-card               # 13 cases: what a share link's card may carry, and where its address comes from
 npm run test:discogs-path             # 14 cases: where the Discogs client's signed requests can go
+npm run test:video-stage              # 38 cases: where a phone puts the player, the one switch, and that the README says so
 npm run dev & npm run test:api        # 216 cases: auth, CSRF, IDOR, revocation, privacy, validation
 ```
 
@@ -1271,7 +1272,20 @@ Honest list of what is *not* solved.
     already shared, but "what have I shared?" has no answer on screen. Planned
     with the share-token hardening: the listing says whether, never what.
 
-12. **No formal pen test.** This is one developer's threat model, not an audit.
+12. **On a phone, a set's list covers the YouTube player.** No one's data is
+    at stake: the frame is the one in item 8, and nothing new flows to or from
+    it. What is at stake is availability, and it is a risk taken on purpose.
+    YouTube's embedded-player rules ask that the player stay visible and
+    uncovered while it plays, with no exception for a private or
+    non-commercial app, and YouTube can suspend or end an app's access for
+    departing from them; if it did, previews would stop for everyone here
+    until the layout was put back. The mitigation is that putting it back is
+    one constant (`SET_VIEW_TUCKS_VIDEO` in `src/client/videoStage.ts`), that
+    every other view keeps the player on screen at 200×200 or larger, that
+    the public share page never covers it, and that the README says all of
+    this where a visitor will read it. The owner's decision, 2026-11-28.
+
+13. **No formal pen test.** This is one developer's threat model, not an audit.
 
 ### Scanning a sleeve: what is left to a third party
 

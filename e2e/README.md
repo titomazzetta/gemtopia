@@ -44,9 +44,17 @@ to cards, playing a track before adding it, ticks and titles as separate
 targets, adds in photo order), `sets` (a set you just named is the current
 one; a removed track comes back from the message or from the set's bar),
 `share` (a share link as a visitor with no cookies: its card, its player, its
-notices, no request to the API, and revocation) and `storage` (asking the
+notices, no request to the API, and revocation), `storage` (asking the
 browser to keep the crate, with `navigator.storage` replaced by one that
-counts what it is asked).
+counts what it is asked) and `phone` (where the player sits on a phone: on
+screen in the collection, behind the list in a set, forward again on **Video**
+or when the stub refuses a start; what the bar says when a clip is removed;
+the Whole list's bin and its Undo).
+
+The stub can be made to misbehave from a flow, which is how `phone` gets a
+browser that will not start the player and a clip YouTube has removed:
+replace `window.__ytStub.playVideo` with a function that does nothing, or call
+`window.__ytStub.opts.events.onError({ data: 100 })`.
 
 Two things `rig.context` can do beyond a signed-in desktop: pass `null` for
 the person and the context is a visitor with no cookies at all, and pass

@@ -195,7 +195,7 @@ There's nothing to download or update: it is always the live version.
 | **Sort the crate** | Click a column: title, artist, label, year, BPM, length. Ascending, descending, then back to shuffle order. Unmeasured tempos always sink, in both directions. |
 | **Hear the whole record** | Something grabs you on shuffle: tap the artist or the record and the whole release opens in running order — every track, the one playing marked, the ones with no audio still listed. Play it through, then drop straight back into your shuffle where you left it. |
 | **Dig from anything** | Hit `D` (or **Dig from this** on a phone) on whatever's playing and pivot on any field. Two halves: what else you own, and what exists beyond it — other versions, the remixer or producer, the artist, the label, the style and the era. No lane dead-ends: each one ends in **More** or **Dig deeper**. |
-| **Playlists that follow you** | Stored against your Discogs account. Private by default, always. On a desktop, drag any record from the crate, a dig lane or the player (grab what's playing by its title, artist or record) straight onto a playlist (hover the Playlists tab and it opens), and clicking a playlist always brings it up, even from inside Dig; on a phone it's the + button. Drag a row to reorder — a green line shows the gap it will land in — and play in order or shuffled. **Whole list** opens the entire running order at once. **Compact** is one line per record — BPM, and a chip with the pitch the move into it needs, coloured by how comfortable it is — so a phone shows a dozen at a time; **Detailed** adds the full transition strip between every pair, the release and the label. Tap a record to hear it (the list stays open, with the player bar under it), press and hold a record — or drag its grip — to move it (the same hold moves a row in the playlist view too, with the same green line), tap its number to tick it off as it goes in the bag. On a phone the playlist screen keeps to one row of controls and a one-line set-prep summary that opens with a tap, so the records get the space. View by artist, genre, BPM or year without losing the order you built. |
+| **Playlists that follow you** | Stored against your Discogs account. Private by default, always. On a desktop, drag any record from the crate, a dig lane or the player (grab what's playing by its title, artist or record) straight onto a playlist (hover the Playlists tab and it opens), and clicking a playlist always brings it up, even from inside Dig; on a phone it's the + button. Drag a row to reorder — a green line shows the gap it will land in — and play in order or shuffled. **Whole list** opens the entire running order at once. **Compact** is one line per record — BPM, and a chip with the pitch the move into it needs, coloured by how comfortable it is — so a phone shows a dozen at a time; **Detailed** adds the full transition strip between every pair, the release and the label. Tap a record to hear it (the list stays open, with the player bar under it), press and hold a record — or drag its grip — to move it (the same hold moves a row in the playlist view too, with the same green line), tap its bin to take it out (the message that says which one went has **Undo** on it), tap its number to tick it off as it goes in the bag. On a phone the playlist screen keeps to one row of controls and a one-line set-prep summary that opens with a tap, and the list runs the full height of the screen with the video behind it (**Video**, top right, brings it forward — [and why that is said plainly](#youtubes-player-and-the-one-place-it-is-covered)), so the records get the space. View by artist, genre, BPM or year without losing the order you built. |
 | **BPM catalogue** | Detect tempo from the audio as it plays — with a live beat meter showing exactly what it hears — or tap it in with `T`. Genre-aware: a record Discogs tags as drum & bass is counted at 174, not 87. **Measure** plays through everything on screen unattended, skipping what is already done. |
 | **Pick several at once** | Tick tracks in your crate or in a playlist — **Select** (on a phone it's the box button; in a playlist it sits on the set-prep line), or on a desktop the box on any row, Cmd/Ctrl-click and Shift-click, or the box at the top for everything a search or filter shows — and one bar acts on them all: add them to your current set in one tap (or **Other…** for another, or a new one), **Tag** them all, **Remove** them from the playlist, or drag (on a phone, hold) any one of them to move them together, with the same green line; on a desktop, drop them on a set in the sidebar. Tracks already in the set are skipped and the toast says so, and a shared set's chat gets one line for the lot. On a shared set you take out only what you added: a lock on the rest says who added it, and **Leave** under the set's **⋯** takes it off your list. |
 | **Your own tags** | Put your own words on any track — *deep*, *opening*, *closing*, whatever you file things under — from the player, a record-only track's card, or the phone's player sheet. Your most-used tags are one tap away. Type `#deep` in the search box, or pick tags in the **Your tags** filter (any or all of them), and there they are, in your collection and your wantlist. Tags are **private**: they never travel with a playlist, a shared set, a share link or an export. |
@@ -480,8 +480,9 @@ structured so an adapter can drop in later without a rewrite.
 
 **Background audio on a phone** — not possible with YouTube previews. iOS pauses
 an embedded YouTube player the moment the app goes to the background or the
-screen locks, and YouTube's terms require the player to stay visible while it
-plays (see the hard constraints above). Bandcamp can play in the background
+screen locks, and YouTube's terms ask that the player stay visible while it
+plays (see [YouTube's player, and the one place it is covered](#youtubes-player-and-the-one-place-it-is-covered)).
+Bandcamp can play in the background
 because it streams its own audio files; Gemtopia plays Discogs' YouTube clips,
 and that is the trade the whole app is built on. What it does instead is pick
 up where you left off when you come back (above).
@@ -703,6 +704,36 @@ so it is never `nofollow` — which is also why a shared set's page says
 `noindex` but not `nofollow`. The wording lives in one file
 (`src/lib/discogsNotices.ts`) and `npm run test:notices` fails if a screen that
 shows Discogs data loses its credit.
+
+### YouTube's player, and the one place it is covered
+
+The audio is YouTube's, played through YouTube's own embedded player and never
+taken out of it: nothing is downloaded, and no audio stream is separated from
+its video. YouTube's rules for apps that embed the player
+([Required Minimum Functionality](https://developers.google.com/youtube/terms/required-minimum-functionality),
+[Developer Policies](https://developers.google.com/youtube/terms/developer-policies))
+ask for more than that: the player is to be at least 200 by 200 pixels, with
+nothing of the app's drawn over it, and not playing from somewhere the person
+can't see.
+
+On a desktop, and on a phone in your collection, a wantlist, search and Dig,
+that is what happens: the player is on screen at 200×200 or larger, uncovered.
+
+**On a phone, with a set open, it is not.** The set's list takes the whole
+screen and the player sits behind it, still loaded, still 200×200. The Whole
+list has always covered it the same way. On a 393×852 phone that is ten records
+on screen instead of seven; on a 375×667 one, seven instead of four. A
+**Video** button at the top right brings the player forward and sends it back,
+and it comes forward by itself when a browser won't start it without a press.
+
+That is outside YouTube's rules, and their text has no exception for a private
+or non-commercial app. It is the owner's decision for an invite-only tool, made
+on 2026-11-28 knowing that: YouTube can refuse to serve embeds to an app that
+does this. It is one constant — `SET_VIEW_TUCKS_VIDEO` in
+`src/client/videoStage.ts` — and with it set to `false` every view shows the
+player again. `npm run test:video-stage` fails if this section and that
+constant ever disagree. The public page a share link opens has its own player
+and never covers it.
 
 ### Playlists are Gemtopia's, not Discogs'
 
@@ -1036,7 +1067,7 @@ Also covered in [DEPLOYING.md](./DEPLOYING.md).
 | Sessions | Sealed **AES-256-GCM** `HttpOnly` cookie | Stateless; the Discogs token is never in a database |
 | Database | **Postgres** (Neon) via `pg`, parameterised queries only | Playlists, BPM catalogue, your tags, share tokens — every row scoped by user |
 | Browser storage | **IndexedDB** | Your collection index never leaves your device |
-| Playback | **YouTube IFrame API** (`youtube-nocookie.com`) | The audio Discogs links, shown as a visible player per YouTube's terms |
+| Playback | **YouTube IFrame API** (`youtube-nocookie.com`) | The audio Discogs links, through YouTube's own player — on screen everywhere except a set on a phone, which is [said plainly](#youtubes-player-and-the-one-place-it-is-covered) |
 | Tempo | **Web Audio** onset detection + autocorrelation, written in-repo | Tab or mic capture; no audio leaves the browser |
 | Optional AI | **Claude** (Anthropic API) for playlist write-ups | Off unless a key is set; output filtered to real Discogs ids |
 | Hosting | **Vercel** serverless functions | A preview deploy for every pull request |
@@ -1112,6 +1143,7 @@ scripts/
 ├── test-share-card.mjs        a share link's card: what it may carry, where its address comes from
 ├── test-discogs-notices.mjs   Discogs' two notices: the wording, the screens, the link targets
 ├── test-storage-persistence.mjs  asking the browser to keep the crate: when, and what to claim
+├── test-video-stage.mjs       where a phone puts the player, the one switch, and that this README says so
 ├── test-source-text.mjs       no hidden characters in the source
 ├── test-pull-list.mjs         the running order you take to the shelves
 ├── test-search-play.mjs       play a search result from the track you asked for
@@ -1170,6 +1202,8 @@ src/
 │   ├── searchFields.ts        which Discogs field a search runs against
 │   ├── playbackErrors.ts      whether a failed clip is the video or the browser
 │   ├── playbackWatchdog.ts    noticing a clip that never started
+│   ├── playerNotice.ts        what the player says when a clip can't be heard, held long enough to read
+│   ├── videoStage.ts          where the player sits on a phone: on screen to listen, behind a set's list
 │   ├── crateFreshness.ts      when a finished sync stops being trusted
 │   ├── bpmScaling.ts          halve/double, and the range it refuses
 │   ├── playlistOrder.ts       moving a row, without an off-by-one
@@ -1234,6 +1268,7 @@ npm run test:folders    # 24 — your Discogs folders: only / hide, doubles, and
 npm run test:share-card # 13 — what a pasted share link shows a chat, and where its address comes from
 npm run test:notices    # 9 — Discogs' two notices: the wording, the screens, the link targets, never nofollow
 npm run test:storage    # 12 — asking the browser to keep the crate: when to ask, when to wait, what to claim
+npm run test:video-stage # 38 — where a phone puts the player, the one switch that turns it off, what the playhead says
 npm run test:search-play # 7
 npm run test:invites    # 28
 npm run test:manifest   # 8
@@ -1242,10 +1277,10 @@ npm run test:collab-view # 11
 npm run test:chat       # 40
 npm run test:audit-gate # 15
 npm run test:envelope   # 21 — chat encryption: tamper, AAD, rotation
-npm run test:db-tls     # 11 — 958 offline in all
+npm run test:db-tls     # 11 — 996 offline in all
 npm run test:source-text # every tracked text file, for hidden characters
 npm run test:api        # 216 checks, needs a running server + Postgres
-npm run e2e             # 146 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
+npm run e2e             # 179 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
 npm run typecheck
 npm run lint
 npm run audit:ci
@@ -1289,6 +1324,19 @@ one encoded segment, and the finished address is parsed back and must be
 rules, throws four thousand hostile names at them, and reads `discogs.ts` for a
 path built any other way. Every address the server asks Discogs for was recorded
 before and after the change: identical.
+
+**`test-video-stage.mjs`** pins a decision rather than a defence. On a phone a
+set's list covers the YouTube player, which YouTube's embed rules don't allow;
+the owner chose that for a private tool, and the risk is that a choice like
+this spreads or gets forgotten. So the rule is one function with one switch,
+and the test walks every combination of what it looks at; it reads the player
+for a box that is 200px on any phone and a tuck that is undone on a desktop, the
+share page for any sign of the same trick, and this README for the sentence
+that says what the app does — turn the switch off and the suite fails until the
+sentence is changed too. It also covers what came with it: the player's
+messages reaching a phone's playhead, a bin on every row of the Whole list with
+its Undo above the list, and row artwork that is Discogs' cover, never a
+YouTube thumbnail.
 
 **`test-env.mjs`** covers the configuration contract, and exists because of a
 bug that reached a user on their very first run. Every optional field rejected a
@@ -1361,6 +1409,11 @@ before a change goes up ([e2e/README.md](./e2e/README.md)).
 - Tab audio capture is Chromium-only; others get mic capture or tap tempo.
 - Jungle/DnB tempo often reads at half — use ÷2 / ×2, or tap it.
 - Clips that are private, deleted, or region-blocked on YouTube auto-skip after ~1s.
+  The player says which track and why for six seconds, on a phone in the bar
+  at the bottom.
+- On a phone a set's list covers the YouTube player, which YouTube's embed
+  rules don't allow — a decision, with its switch, described under
+  [YouTube's player](#youtubes-player-and-the-one-place-it-is-covered).
 - Discogs' video data is patchy. Some releases have none; that's upstream —
   their tracks show as *record only*. Matching clips to tracks is best-effort,
   so now and then a track may show as both a clip and record only, or a
