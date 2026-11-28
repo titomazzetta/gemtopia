@@ -400,6 +400,7 @@ export function NowPlaying({
   onBackToShuffle,
   idle,
   tags = null,
+  notice = null,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
   api: PlayerApi;
@@ -447,6 +448,8 @@ export function NowPlaying({
     onChange: (tags: string[]) => void;
     onPick: (tag: string) => void;
   } | null;
+  /** What the player has to say: a clip that wouldn't play, or one just skipped (client/playerNotice.ts). */
+  notice?: string | null;
 }) {
   const progress = api.duration > 0 ? (api.currentTime / api.duration) * 100 : 0;
   // The track that's playing can be picked up and dropped on a playlist, the
@@ -667,9 +670,9 @@ export function NowPlaying({
           )}
         </div>
 
-        {api.error && (
+        {notice && (
           <p role="status" className="rounded-sm bg-red-500/10 px-2 py-1 text-[11px] text-red-300">
-            {api.error}
+            {notice}
           </p>
         )}
 

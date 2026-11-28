@@ -6,7 +6,7 @@ import type { Playable } from "@/lib/types";
 import { formatBpm } from "@/lib/mixing";
 import { formatTime } from "./NowPlaying";
 import { positionOf, secondsOf, SCRUB_STEPS } from "@/client/scrub";
-import { Next, Pause, Play, Plus, Prev } from "./Icons";
+import { Next, NoPreview, Pause, Play, Plus, Prev } from "./Icons";
 import { WantButton, type WantHeart } from "./WantButton";
 import { ShareButton } from "./ShareButton";
 
@@ -38,6 +38,13 @@ import { ShareButton } from "./ShareButton";
  * a tap, a wait, and your place in the list. The desktop scrubber lives in the
  * sidebar, which is `hidden` below `lg`, so until now a phone had no way to
  * seek at all.
+ *
+ * **It says so when a clip can't be heard.** The player's own messages — this
+ * one was removed, this one needs a press on the video — used to be drawn only
+ * in the desktop column. On a phone the one sign was whatever YouTube drew
+ * inside its frame, which is no help when the list is what you are looking
+ * at. The playhead is the one place that is always in view, so the message is
+ * a line across the top of it.
  */
 export function MobileBar({
   current,
@@ -53,6 +60,7 @@ export function MobileBar({
   onTap,
   detour = null,
   onBackToShuffle,
+  notice = null,
   onToggle,
   onPrev,
   onNext,
@@ -80,6 +88,8 @@ export function MobileBar({
   /** Set while exploring a record away from the shuffle. */
   detour?: { label: string } | null;
   onBackToShuffle?: () => void;
+  /** What the player has to say: no preview, skipped, needs a press (client/playerNotice.ts). */
+  notice?: string | null;
   onToggle: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -151,6 +161,21 @@ export function MobileBar({
           </span>
           <span className="shrink-0 font-medium text-accent">← Back to shuffle</span>
         </button>
+      )}
+      {/*
+        The player's message, when it has one. `role="status"` so it is read
+        out as it arrives; it wraps rather than truncates, because the end of
+        the sentence is where it says what to do.
+      */}
+      {notice && (
+        <div
+          role="status"
+          data-player-notice=""
+          className="flex items-center gap-2 border-b border-amber-400/25 bg-amber-400/10 px-4 py-1.5 text-[12px] leading-snug text-amber-200"
+        >
+          <NoPreview className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{notice}</span>
+        </div>
       )}
       {/*
         Position expressed in thousandths rather than seconds. A range whose max
