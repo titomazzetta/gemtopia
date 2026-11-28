@@ -13,7 +13,7 @@ import {
   slotToIndex,
   togglePulled,
 } from "@/client/pullList";
-import { Play } from "./Icons";
+import { Lock, Play, Trash } from "./Icons";
 import { DiscogsCredit } from "./DiscogsCredit";
 
 /**
@@ -22,7 +22,7 @@ import { DiscogsCredit } from "./DiscogsCredit";
  * On a phone this is where a playlist gets worked on: every record with its
  * BPM and the transition into it, tap a row to hear it (the list stays open,
  * and the player bar stays underneath it), drag the handle to move it, tap
- * the number to tick it off when you pull it. A centred panel on desktop,
+ * the bin to take it out, tap the number to tick it off when you pull it. A centred panel on desktop,
  * closed from the corner or with Escape. Ticks are kept in this browser only
  * — they are about this pull, not the set — and a tick for a record no longer
  * in the playlist is dropped.
@@ -38,6 +38,9 @@ export function PullList({
   collab = false,
   playingKey = null,
   onReorder,
+  onRemove,
+  canRemove,
+  onRemoveRefused,
 }: {
   playlistId: string;
   name: string;
@@ -58,6 +61,15 @@ export function PullList({
   playingKey?: string | null;
   /** Move a record within the set. Omitted, the list is read-only. */
   onReorder?: (from: number, to: number) => void;
+  /**
+   * Take the record at this index out of the set. Omitted, there is no bin.
+   * The parent offers Undo, as it does for the same button in the set view.
+   */
+  onRemove?: (index: number) => void;
+  /** On a shared set: whether this one is yours to take out. Omitted, all are. */
+  canRemove?: (index: number) => boolean;
+  /** A tap on one that isn't: say whose it is. */
+  onRemoveRefused?: (index: number) => void;
 }) {
   const storageKey = `gemtopia:pulled:${playlistId}`;
   const [pulled, setPulled] = useState<Set<string>>(() => {
@@ -403,6 +415,38 @@ export function PullList({
                         </span>
                       )}
                     </button>
+                    {/*
+                      Out of the set, in one tap. Moving a record was all this
+                      list could do to the order; pruning meant closing it,
+                      finding the row again in the set view and pressing a
+                      bin a third this size. 40px wide and the full height of
+                      the row, beside the grip rather than under the thumb
+                      that scrolls. A slip costs one tap on Undo.
+
+                      Not yours to take out, on a shared set: a lock where the
+                      bin would be, and a tap says whose it is — the same
+                      answer the set view gives.
+                    */}
+                    {onRemove && canRemove && !canRemove(index) && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveRefused?.(index)}
+                        aria-label={`${row.title} was added by someone else — not yours to take out`}
+                        className="grid w-10 shrink-0 place-items-center text-neutral-600"
+                      >
+                        <Lock className="h-4 w-4" />
+                      </button>
+                    )}
+                    {onRemove && (!canRemove || canRemove(index)) && (
+                      <button
+                        type="button"
+                        onClick={() => onRemove(index)}
+                        aria-label={`Remove ${row.title} from this playlist`}
+                        className="grid w-10 shrink-0 place-items-center text-neutral-500 hover:text-red-400 active:bg-ink-850 active:text-red-400"
+                      >
+                        <Trash className="h-4 w-4" />
+                      </button>
+                    )}
                     {/*
                       Drag handle. Touch-first: pointer events, captured, with
                       touch-action off on the handle only, so the list still

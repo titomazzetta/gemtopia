@@ -3064,6 +3064,19 @@ export function CrateApp({
     };
   }, [writeNote]);
 
+  const pullListOpen = Boolean(activePlaylist && pullListFor === activePlaylist.id);
+  /** Whose record it is, said to someone who can't take it out of a shared set. */
+  const refuseRemove = (entry: number) => {
+    if (!activePlaylist) return;
+    const owner = activePlaylist.owner;
+    const by = activePlaylist.entries[entry]?.addedBy ?? owner;
+    say(
+      by.toLowerCase() === owner.toLowerCase()
+        ? `${owner} added this one, and owns the set — only they or someone with full control can take it out`
+        : `${by} added this one — only they, ${owner} (the owner) or someone with full control can take it out`,
+    );
+  };
+
   /* ================= render ================= */
 
   const syncing =
@@ -3933,14 +3946,7 @@ export function CrateApp({
                   activePlaylist
                     ? (_item, index) => {
                         const entry = entryIndexAt(viewOrder, index);
-                        if (entry === null) return;
-                        const owner = activePlaylist.owner;
-                        const by = activePlaylist.entries[entry]?.addedBy ?? owner;
-                        say(
-                          by.toLowerCase() === owner.toLowerCase()
-                            ? `${owner} added this one, and owns the set — only they or someone with full control can take it out`
-                            : `${by} added this one — only they, ${owner} (the owner) or someone with full control can take it out`,
-                        );
+                        if (entry !== null) refuseRemove(entry);
                       }
                     : undefined
                 }
@@ -4207,6 +4213,15 @@ export function CrateApp({
           // player bar sits just below it.
           onPlay={(index) => playFrom(playlistItems, index)}
           onReorder={canChangeSet ? reorderPlaylist : undefined}
+          // The list is the stored order, so a row's index is its entry's.
+          onRemove={canChangeSet ? removeFromPlaylist : undefined}
+          canRemove={
+            activePlaylist.role !== "owner"
+              ? (index) =>
+                  canRemoveEntry(activePlaylist.role, activePlaylist.entries[index]?.addedBy, username)
+              : undefined
+          }
+          onRemoveRefused={refuseRemove}
         />
       )}
 
@@ -4788,8 +4803,11 @@ export function CrateApp({
           // And above the selection bar when there is one (SelectionBar).
           // w-max: a box hung from left-1/2 shrinks to half the screen, which
           // wrapped every message longer than a few words on a phone.
+          // And over the Whole list while it is open: a remove there says
+          // which track went and offers it back, and under the panel that
+          // message — and its Undo — could not be seen or pressed.
           style={{ bottom: "calc(var(--mobile-bar-h, 0px) + var(--selection-bar-h, 0px) + 1rem)" }}
-          className={`pointer-events-none fixed left-1/2 z-50 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-full border border-ink-700 bg-ink-850/95 text-center text-xs text-neutral-200 shadow-xl backdrop-blur-sm ${
+          className={`pointer-events-none fixed left-1/2 ${pullListOpen ? "z-65" : "z-50"} flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-full border border-ink-700 bg-ink-850/95 text-center text-xs text-neutral-200 shadow-xl backdrop-blur-sm ${
             toast.undo && canUndoRemoval ? "py-1 pl-4 pr-1.5" : "px-4 py-2"
           }`}
         >
