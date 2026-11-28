@@ -149,7 +149,8 @@ export interface PlayerApi {
 
 export function useYouTubePlayer(options: {
   onEnded: () => void;
-  onUnplayable: () => void;
+  /** The clip will never play and the queue should move on. `reason` is the sentence shown for it. */
+  onUnplayable: (reason: string) => void;
 }): { api: PlayerApi; containerRef: React.RefObject<HTMLDivElement | null> } {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayer | null>(null);
@@ -241,13 +242,14 @@ export function useYouTubePlayer(options: {
       const allowed = autoplayPermitted();
       const verdict = stallVerdict(allowed);
 
+      const reason = describeStall(stallTitle.current, allowed);
       setStatus("error");
-      setError(describeStall(stallTitle.current, allowed));
+      setError(reason);
 
       // Only a dead upload advances. Skipping a policy block would skip the
       // whole crate, one record every eight seconds, for a reason that has
       // nothing to do with any of them.
-      if (shouldSkipOnStall(verdict)) onUnplayableRef.current();
+      if (shouldSkipOnStall(verdict)) onUnplayableRef.current(reason);
     }, START_TIMEOUT_MS);
   }, [clearStallTimer]);
 
@@ -436,7 +438,7 @@ export function useYouTubePlayer(options: {
               const failure = describePlaybackError(event.data);
               setStatus("error");
               setError(failure.message);
-              if (failure.permanent) onUnplayableRef.current();
+              if (failure.permanent) onUnplayableRef.current(failure.message);
             },
           },
         });

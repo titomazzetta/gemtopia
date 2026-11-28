@@ -137,6 +137,7 @@ import { WantButton, type WantHeart } from "./WantButton";
 import { ShareButton } from "./ShareButton";
 import { useFinePointer } from "@/client/useFinePointer";
 import { useWideLayout } from "@/client/useWideLayout";
+import { currentNotice, noPreviewNotice, SKIP_NOTICE_MS } from "@/client/playerNotice";
 import { ownershipFrom, wantlistHeart } from "@/client/ownership";
 import { promote, orderByRecent } from "@/client/recentPlaylists";
 import {
@@ -345,6 +346,9 @@ export function CrateApp({
 
   /** Which playlist's pull list is open, if any. An id, so it never reopens on another playlist. */
   const [pullListFor, setPullListFor] = useState<string | null>(null);
+  /** Why the last clip was skipped, held for a few seconds (client/playerNotice.ts). */
+  const [skipNotice, setSkipNotice] = useState<{ text: string; from: string } | null>(null);
+  const skipNoticeTimer = useRef<number | null>(null);
   const [invitesOpen, setInvitesOpen] = useState(false);
   /** Phone only: whether set prep (and the view chips) are unfolded. */
   const [prepOpen, setPrepOpen] = useState(false);
@@ -519,6 +523,26 @@ export function CrateApp({
     setToast(shown);
     window.setTimeout(() => setToast((t) => (t === shown ? null : t)), 7000);
   }, []);
+
+  /**
+   * A clip that will never play is about to be skipped: keep the reason, with
+   * the track's name, for long enough to read. The player's own message goes
+   * the moment the next clip loads, which is about a second later.
+   */
+  const noteSkip = useCallback((reason: string) => {
+    setSkipNotice({ text: noPreviewNotice(currentRef.current?.title ?? "", reason), from: reason });
+    if (skipNoticeTimer.current !== null) window.clearTimeout(skipNoticeTimer.current);
+    skipNoticeTimer.current = window.setTimeout(() => {
+      skipNoticeTimer.current = null;
+      setSkipNotice(null);
+    }, SKIP_NOTICE_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (skipNoticeTimer.current !== null) window.clearTimeout(skipNoticeTimer.current);
+    },
+    [],
+  );
 
   /* ================= your tags ================= */
 
@@ -1441,7 +1465,10 @@ export function CrateApp({
 
   const { containerRef, api } = useYouTubePlayer({
     onEnded: () => advance(1),
-    onUnplayable: () => window.setTimeout(() => advance(1), 900),
+    onUnplayable: (reason) => {
+      noteSkip(reason);
+      window.setTimeout(() => advance(1), 900);
+    },
   });
 
 
@@ -3065,6 +3092,7 @@ export function CrateApp({
   }, [writeNote]);
 
   const pullListOpen = Boolean(activePlaylist && pullListFor === activePlaylist.id);
+  const playerNotice = currentNotice(api.error, skipNotice);
   /** Whose record it is, said to someone who can't take it out of a shared set. */
   const refuseRemove = (entry: number) => {
     if (!activePlaylist) return;
@@ -4028,6 +4056,7 @@ export function CrateApp({
         <NowPlaying
           containerRef={containerRef}
           api={api}
+          notice={playerNotice}
           current={current}
           queuePosition={queueIndex}
           queueLength={queue.length}
@@ -4239,6 +4268,7 @@ export function CrateApp({
         onTap={handleTap}
         detour={detour ? { label: detour.label } : null}
         onBackToShuffle={endDetour}
+        notice={playerNotice}
         onToggle={api.toggle}
         onPrev={() => (api.currentTime > 4 ? api.seek(0) : advance(-1))}
         onNext={() => advance(1)}
