@@ -79,6 +79,12 @@ export const HELP: ReadonlyArray<Section> = [
         {fine ? "drag" : "press and hold"} a row to move it — the green line is where it lands.{" "}
         <b>Whole list</b> shows the set at once and moves records the same way; the bin on a row
         takes it out.{" "}
+        {!fine && (
+          <>
+            On a phone a playlist&apos;s list has the whole screen and the video sits behind it —{" "}
+            <b>Video</b>, top right, brings it forward.{" "}
+          </>
+        )}
         <b>Select</b> picks several at once
         {fine ? (
           <>

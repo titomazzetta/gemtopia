@@ -401,6 +401,8 @@ export function NowPlaying({
   idle,
   tags = null,
   notice = null,
+  tucked = false,
+  covered = false,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
   api: PlayerApi;
@@ -450,6 +452,13 @@ export function NowPlaying({
   } | null;
   /** What the player has to say: a clip that wouldn't play, or one just skipped (client/playerNotice.ts). */
   notice?: string | null;
+  /**
+   * Phones only: a set is open, so the list takes the screen and the player
+   * sits behind it (client/videoStage.ts). Has no effect at `lg` and up.
+   */
+  tucked?: boolean;
+  /** The player is behind the list right now — on a phone, and tucked. Nothing in it can be reached. */
+  covered?: boolean;
 }) {
   const progress = api.duration > 0 ? (api.currentTime / api.duration) * 100 : 0;
   // The track that's playing can be picked up and dropped on a playlist, the
@@ -494,20 +503,29 @@ export function NowPlaying({
    * everything below it is hidden — the transport lives in MobileBar at thumb
    * height, and the rest in the player sheet.
    *
-   * The video itself cannot move to a sheet, and cannot be hidden. YouTube's
-   * IFrame API terms require the player stay visible at 200x200 or larger and
-   * unobscured while it plays; a `display: none` iframe would breach that, and
-   * browsers throttle hidden iframes, so it would likely stop playing anyway.
-   * So on mobile the video stays on screen and the controls go to the bottom —
-   * the honest resolution of "controls where the thumb is" against a constraint
-   * that is not ours to negotiate.
+   * The video cannot move to a sheet: an iframe that changes parent reloads,
+   * and the clip with it. YouTube's IFrame API terms ask that the player stay
+   * visible at 200x200 or larger and unobscured while it plays, so in the
+   * listening views — the collection, a wantlist, search, Dig — it stays on
+   * screen and the controls go to the bottom.
+   *
+   * `tucked` is the one exception, and it is a decision rather than an
+   * oversight (client/videoStage.ts says whose, when and why). With a set open
+   * the strip gives up its height and drops behind the list: `h-0` takes it
+   * out of the column, `-z-10` puts it under `main`, which paints an opaque
+   * background over it. The player itself is not touched — same element, same
+   * 200x200, still inside the viewport — because that is the arrangement the
+   * Whole list has always had, and the one known to keep playing on a phone.
+   * `display: none` is not: browsers throttle a hidden frame.
    *
    * `order-first` puts it above the list on mobile; on desktop it returns to
-   * the right-hand column.
+   * the right-hand column, where none of this applies.
    */
   return (
     <aside
       className={`order-first w-full flex-col border-b border-ink-800 bg-ink-900 lg:order-0 lg:flex lg:w-[320px] lg:shrink-0 lg:border-b-0 lg:border-l ${
+        tucked ? "relative -z-10 h-0 border-b-0 lg:static lg:z-auto lg:h-auto" : ""
+      } ${
         /*
          * On a phone the video strip collapses entirely when nothing is
          * queued. YouTube's visibility requirement applies to a player that is
@@ -520,7 +538,19 @@ export function NowPlaying({
         current ? "flex" : "hidden lg:flex"
       }`}
     >
-      <div className="relative mx-auto aspect-square w-[min(52vw,200px)] bg-black lg:mx-0 lg:w-full">
+      {/*
+        200px, not `min(52vw, 200px)`: on a phone under 385px wide that came
+        out at 187 to 195px, and the minimum YouTube asks for is 200 by 200.
+        `shrink-0` so the tucked strip's zero height cannot squeeze it.
+
+        `inert` while it is behind the list: a frame nobody can see must not
+        take focus from a keyboard or a switch, or be read out as if it were
+        there. It does nothing to what the frame plays.
+      */}
+      <div
+        inert={covered}
+        className="relative mx-auto aspect-square w-[200px] shrink-0 bg-black lg:mx-0 lg:w-full"
+      >
         <div className="absolute inset-0" ref={containerRef} />
         {!current && !idle && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink-850 text-neutral-600">

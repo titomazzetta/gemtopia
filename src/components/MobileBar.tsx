@@ -42,9 +42,10 @@ import { ShareButton } from "./ShareButton";
  * **It says so when a clip can't be heard.** The player's own messages — this
  * one was removed, this one needs a press on the video — used to be drawn only
  * in the desktop column. On a phone the one sign was whatever YouTube drew
- * inside its frame, which is no help when the list is what you are looking
- * at. The playhead is the one place that is always in view, so the message is
- * a line across the top of it.
+ * inside its frame, and with a set open that frame is behind the list
+ * (client/videoStage.ts). The playhead is the one place that is always on
+ * screen, so the message is a line across the top of it; when the video is
+ * what the message asks for, the line carries the button that brings it up.
  */
 export function MobileBar({
   current,
@@ -61,6 +62,7 @@ export function MobileBar({
   detour = null,
   onBackToShuffle,
   notice = null,
+  onShowVideo = null,
   onToggle,
   onPrev,
   onNext,
@@ -90,6 +92,8 @@ export function MobileBar({
   onBackToShuffle?: () => void;
   /** What the player has to say: no preview, skipped, needs a press (client/playerNotice.ts). */
   notice?: string | null;
+  /** Given while the video is behind something: bring it forward. */
+  onShowVideo?: (() => void) | null;
   onToggle: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -165,7 +169,8 @@ export function MobileBar({
       {/*
         The player's message, when it has one. `role="status"` so it is read
         out as it arrives; it wraps rather than truncates, because the end of
-        the sentence is where it says what to do.
+        the sentence is where it says what to do. The button is 44px tall for
+        the same reason every control in this bar is.
       */}
       {notice && (
         <div
@@ -175,6 +180,15 @@ export function MobileBar({
         >
           <NoPreview className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1">{notice}</span>
+          {onShowVideo && (
+            <button
+              type="button"
+              onClick={onShowVideo}
+              className="flex min-h-[44px] shrink-0 items-center rounded-md border border-amber-400/50 px-3 text-[12px] font-medium text-amber-100 active:bg-amber-400/15"
+            >
+              Show video
+            </button>
+          )}
         </div>
       )}
       {/*
