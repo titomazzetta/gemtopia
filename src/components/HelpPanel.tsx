@@ -77,7 +77,8 @@ export const HELP: ReadonlyArray<Section> = [
         )}{" "}
         In a playlist,{" "}
         {fine ? "drag" : "press and hold"} a row to move it — the green line is where it lands.{" "}
-        <b>Whole list</b> shows the set at once and moves records the same way.{" "}
+        <b>Whole list</b> shows the set at once and moves records the same way; the bin on a row
+        takes it out.{" "}
         <b>Select</b> picks several at once
         {fine ? (
           <>
