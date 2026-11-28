@@ -22,7 +22,12 @@ import { DiscogsCredit } from "./DiscogsCredit";
  * On a phone this is where a playlist gets worked on: every record with its
  * BPM and the transition into it, tap a row to hear it (the list stays open,
  * and the player bar stays underneath it), drag the handle to move it, tap
- * the bin to take it out, tap the number to tick it off when you pull it. A centred panel on desktop,
+ * the bin to take it out, tap the number to tick it off when you pull it.
+ *
+ * It covers the video while it is open, and has since it was built: the panel
+ * runs from the top of the screen to the player bar. That is the same trade
+ * the set view makes on a phone, and client/videoStage.ts says plainly what
+ * it is. A centred panel on desktop,
  * closed from the corner or with Escape. Ticks are kept in this browser only
  * — they are about this pull, not the set — and a tick for a record no longer
  * in the playlist is dropped.

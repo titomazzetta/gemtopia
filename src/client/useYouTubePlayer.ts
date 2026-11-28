@@ -21,10 +21,13 @@ import {
  * YouTube's API terms require an embedded player to keep a viewport of at
  * least 200x200 px and forbid covering it with overlays. Extracting the audio
  * stream and dropping the video is a terms violation and would get an app
- * pulled. So Gemtopia keeps a real, visible, minimum-size player — it just
- * demotes it to the role of album art in the corner, and drives everything
- * through custom transport controls. You get the Bandcamp flow without
- * building something that breaks the moment anyone looks at it.
+ * pulled. So Gemtopia keeps a real, minimum-size player — it demotes it to
+ * the role of album art in the corner, and drives everything through custom
+ * transport controls. You get the Bandcamp flow without touching the stream.
+ *
+ * One place departs from "visible", by the owner's decision and not by
+ * accident: on a phone, with a set open, the list covers the player. Where and
+ * why is in client/videoStage.ts, which is also where it is switched off.
  */
 
 const API_SRC = "https://www.youtube.com/iframe_api";
@@ -135,6 +138,13 @@ export interface PlayerApi {
   volume: number;
   error: string | null;
   /**
+   * The browser refused to start the player from the page's own controls, and
+   * will go on refusing until the player itself is pressed once. True from
+   * that refusal until something plays or another clip is loaded — it is what
+   * tells a layout that has the player covered to uncover it.
+   */
+  needsPress: boolean;
+  /**
    * `startSeconds` cues or starts the clip part-way in: picking up where a
    * reload left off. Omitted, the clip starts from the top.
    */
@@ -172,6 +182,7 @@ export function useYouTubePlayer(options: {
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(80);
   const [error, setError] = useState<string | null>(null);
+  const [needsPress, setNeedsPress] = useState(false);
 
   /*
    * Stall detection. Kept in refs, and the two controls are stable callbacks,
@@ -250,6 +261,8 @@ export function useYouTubePlayer(options: {
       // whole crate, one record every eight seconds, for a reason that has
       // nothing to do with any of them.
       if (shouldSkipOnStall(verdict)) onUnplayableRef.current(reason);
+      // A block is cured by pressing the player, so say the player is needed.
+      else setNeedsPress(true);
     }, START_TIMEOUT_MS);
   }, [clearStallTimer]);
 
@@ -304,6 +317,7 @@ export function useYouTubePlayer(options: {
         // Asked twice, ignored twice. Not an error about the record.
         setStatus("paused");
         setError(describeBlockedPlay());
+        setNeedsPress(true);
       }, PLAY_CONFIRM_MS);
     }
 
@@ -416,6 +430,7 @@ export function useYouTubePlayer(options: {
               } else if (state === YT.PlayerState.PLAYING) {
                 setStatus("playing");
                 setError(null);
+                setNeedsPress(false);
                 setDuration(playerRef.current?.getDuration() ?? 0);
               } else if (state === YT.PlayerState.PAUSED) {
                 setStatus("paused");
@@ -438,6 +453,7 @@ export function useYouTubePlayer(options: {
               const failure = describePlaybackError(event.data);
               setStatus("error");
               setError(failure.message);
+              setNeedsPress(false);
               if (failure.permanent) onUnplayableRef.current(failure.message);
             },
           },
@@ -487,6 +503,7 @@ export function useYouTubePlayer(options: {
   const load = useCallback(
     (videoId: string, autoplay: boolean, title = "", startSeconds?: number) => {
       setError(null);
+      setNeedsPress(false);
       setCurrentTime(startSeconds !== undefined && startSeconds > 0 ? Math.floor(startSeconds) : 0);
       setDuration(0);
       setStatus("loading");
@@ -549,6 +566,7 @@ export function useYouTubePlayer(options: {
       duration,
       volume,
       error,
+      needsPress,
       load,
       play,
       pause,

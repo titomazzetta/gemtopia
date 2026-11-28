@@ -137,6 +137,7 @@ import { WantButton, type WantHeart } from "./WantButton";
 import { ShareButton } from "./ShareButton";
 import { useFinePointer } from "@/client/useFinePointer";
 import { useWideLayout } from "@/client/useWideLayout";
+import { SET_VIEW_TUCKS_VIDEO, videoButton, videoPlacement, type VideoStage } from "@/client/videoStage";
 import { currentNotice, noPreviewNotice, SKIP_NOTICE_MS } from "@/client/playerNotice";
 import { ownershipFrom, wantlistHeart } from "@/client/ownership";
 import { promote, orderByRecent } from "@/client/recentPlaylists";
@@ -160,6 +161,7 @@ import {
   Compass,
   CopyIcon,
   ListIcon,
+  VideoIcon,
   Metronome,
   Refresh,
   Search,
@@ -346,6 +348,23 @@ export function CrateApp({
 
   /** Which playlist's pull list is open, if any. An id, so it never reopens on another playlist. */
   const [pullListFor, setPullListFor] = useState<string | null>(null);
+  /**
+   * Phone only: you asked to see the video in the set that is open
+   * (client/videoStage.ts). It lasts for this visit to the set: see where it
+   * is cleared, below, once the open set is known.
+   */
+  const [videoAsked, setVideoAsked] = useState(false);
+  /*
+   * Opening another set — or the same one again after the collection — starts
+   * with its list full-height: the ask was about that visit. Adjusted while
+   * rendering, the way React's own notes suggest for state that follows
+   * something else; an effect would paint the video for a frame first.
+   */
+  const [videoAskedIn, setVideoAskedIn] = useState(activePlaylistId);
+  if (videoAskedIn !== activePlaylistId) {
+    setVideoAskedIn(activePlaylistId);
+    setVideoAsked(false);
+  }
   /** Why the last clip was skipped, held for a few seconds (client/playerNotice.ts). */
   const [skipNotice, setSkipNotice] = useState<{ text: string; from: string } | null>(null);
   const skipNoticeTimer = useRef<number | null>(null);
@@ -3091,7 +3110,25 @@ export function CrateApp({
     };
   }, [writeNote]);
 
+  /* ================= where the video sits on a phone ================= */
+
+  /*
+   * client/videoStage.ts decides; this only gathers what it asks about. The
+   * layout itself is CSS and applies below `lg`, so `videoTucked` can be true
+   * on a desktop and change nothing there. `videoCovered` is the fact rather
+   * than the rule: on a phone, right now, is something of ours on top of the
+   * player — the set's list, or the Whole list.
+   */
   const pullListOpen = Boolean(activePlaylist && pullListFor === activePlaylist.id);
+  const videoStage: VideoStage = {
+    setOpen: Boolean(activePlaylist),
+    digging: Boolean(digTarget),
+    asked: activePlaylist !== null && videoAsked,
+    needsPress: api.needsPress,
+  };
+  const videoTucked = videoPlacement(videoStage) === "tucked";
+  const videoCovered = !isDesktop && current !== null && (videoTucked || pullListOpen);
+  const videoToggle = videoButton(videoStage);
   const playerNotice = currentNotice(api.error, skipNotice);
   /** Whose record it is, said to someone who can't take it out of a shared set. */
   const refuseRemove = (entry: number) => {
@@ -3320,6 +3357,37 @@ export function CrateApp({
             </button>
           </div>
         </details>
+
+        {/*
+          Phones, with a set open: the list has the screen and the player is
+          behind it (client/videoStage.ts). This brings it forward — to press
+          the player when a browser insists on it, to skip an advert, to check
+          an upload is the right pressing — and sends it back. Only while
+          something is loaded: there is no video before that.
+
+          Up here rather than in the set's own row, where it was first tried:
+          that row has one thing that gives, the set's name, and at 360px
+          another button left a nine-letter name reading "Ni…". This corner is
+          empty on a phone, and it is directly above where the video comes down.
+        */}
+        {SET_VIEW_TUCKS_VIDEO && activePlaylist && !digTarget && current && (
+          <button
+            type="button"
+            onClick={() => setVideoAsked(!videoStage.asked)}
+            aria-pressed={videoToggle.pressed}
+            aria-label={videoToggle.label}
+            title={videoToggle.label}
+            className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs lg:hidden ${
+              videoToggle.pressed
+                ? "border-accent/50 bg-accent/10 text-accent"
+                : "border-ink-700 text-neutral-400"
+            }`}
+          >
+            <VideoIcon className="h-3.5 w-3.5" />
+            {/* The word from 390px up; under that the row is needed for the name and a chat badge. */}
+            <span className="max-[389px]:hidden">Video</span>
+          </button>
+        )}
       </header>
 
       {sync && sync.status !== "done" && (
@@ -3430,7 +3498,12 @@ export function CrateApp({
           </div>
         </nav>
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/*
+          An opaque background, the page's own colour. With a set open on a
+          phone the player sits behind this element (NowPlaying, `tucked`),
+          and a transparent `main` would let it show through the rows.
+        */}
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-ink-950">
           {/*
             Mobile chrome: what you are looking at, and how to narrow it.
             Two rows, both thumb-adjacent, neither pushing the list off screen.
@@ -4057,6 +4130,8 @@ export function CrateApp({
           containerRef={containerRef}
           api={api}
           notice={playerNotice}
+          tucked={videoTucked}
+          covered={!isDesktop && current !== null && videoTucked}
           current={current}
           queuePosition={queueIndex}
           queueLength={queue.length}
@@ -4269,6 +4344,17 @@ export function CrateApp({
         detour={detour ? { label: detour.label } : null}
         onBackToShuffle={endDetour}
         notice={playerNotice}
+        // Only for something that is wrong now — a clip that was skipped has
+        // nothing left to look at — and only while the video is behind
+        // something of ours.
+        onShowVideo={
+          videoCovered && api.error !== null && playerNotice === api.error
+            ? () => {
+                setPullListFor(null);
+                setVideoAsked(true);
+              }
+            : null
+        }
         onToggle={api.toggle}
         onPrev={() => (api.currentTime > 4 ? api.seek(0) : advance(-1))}
         onNext={() => advance(1)}
