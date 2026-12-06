@@ -9,6 +9,27 @@
  * names the track, because by the time you read it the next one is playing.
  */
 
+/**
+ * Why a clip was passed over when YouTube's player dropped it from the list
+ * it was given. There is no error code to quote: the player reports nothing,
+ * the clip is simply not in its list (client/playerQueue.ts).
+ */
+export const GONE_REASON = "YouTube has no upload it will play for this one any more — skipping.";
+
+/**
+ * Several clips passed over at once: name the first, count the rest.
+ * "No preview for “Antimatter” and 2 more. YouTube has no upload …"
+ */
+export function passedOverNotice(titles: readonly string[]): string | null {
+  const names = titles.map((t) => t.trim()).filter((t) => t !== "");
+  if (titles.length === 0) return null;
+  const first = names[0];
+  const more = titles.length - 1;
+  if (first === undefined) return `No preview for ${titles.length} tracks. ${GONE_REASON}`;
+  const who = more > 0 ? `“${first}” and ${more} more` : `“${first}”`;
+  return `No preview for ${who}. ${GONE_REASON}`;
+}
+
 /** Long enough to read two lines on a phone held in one hand; short enough to be gone by the next skip. */
 export const SKIP_NOTICE_MS = 6_000;
 

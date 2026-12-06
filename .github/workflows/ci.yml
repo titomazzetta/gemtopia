@@ -152,7 +152,7 @@ jobs:
           for suite in mark bpm-range beat-meter record views dig-feed dig-links \
                        sync-queue clip-drag pull-list search-play invites manifest collab collab-view chat \
                        playlist-file tags selection sleeve resume folders share-card notices storage \
-                       video-stage source-text; do
+                       video-stage player-queue source-text; do
             npm run "test:$suite"
           done
 

@@ -11,6 +11,9 @@
  * being built from it.
  */
 
+import { youTubeListUrl } from "@/client/playerQueue";
+import { ExternalIcon } from "./Icons";
+
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 export function youtubeWatchUrl(videoId: string | null | undefined): string | null {
@@ -46,6 +49,41 @@ export function YouTubeLink({
         <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
       </svg>
       Open on YouTube
+    </a>
+  );
+}
+
+/**
+ * "Carry on in YouTube": what is playing and what follows it, opened as a
+ * list on YouTube itself.
+ *
+ * For what a player inside a web page cannot do. A phone pauses it when the
+ * screen locks; YouTube's own app keeps going for a Premium member, and takes
+ * a car's buttons the way any music app does.
+ *
+ * The ids are the player's own list from the playing clip onwards
+ * (client/playerQueue.ts says why it must be that list and no other). Nothing
+ * is drawn for a single clip — "Open on YouTube" above is already that link.
+ */
+export function YouTubeQueueLink({ ids, className = "" }: { ids: readonly string[]; className?: string }) {
+  const list = ids.length > 1 ? youTubeListUrl(ids) : null;
+  if (!list || list.sent < 2) return null;
+  const capped = list.sent < list.total;
+  return (
+    <a
+      href={list.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={
+        capped
+          ? `Opens this clip and the next ${list.sent - 1} as a list on YouTube. A list there holds ${list.sent}; ${list.total - list.sent} more follow here.`
+          : `Opens this clip and the ${list.sent - 1} after it as a list on YouTube, in its app if you have it. With Premium it plays with the screen off.`
+      }
+      className={`flex w-full items-center justify-center gap-1.5 rounded-md border border-ink-700 bg-ink-850 py-2 text-xs font-medium text-neutral-300 hover:border-ink-600 hover:text-white ${className}`}
+    >
+      <ExternalIcon className="h-3.5 w-3.5" />
+      Carry on in YouTube
+      <span className="font-mono text-[11px] tabular-nums text-neutral-500">{list.sent} clips</span>
     </a>
   );
 }

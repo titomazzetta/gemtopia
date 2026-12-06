@@ -121,7 +121,7 @@ import { InvitePanel } from "./InvitePanel";
 import { CollabPanel } from "./CollabPanel";
 import { ChatPanel } from "./ChatPanel";
 import { ScanSheet } from "./ScanSheet";
-import { YouTubeLink } from "./YouTubeLink";
+import { YouTubeLink, YouTubeQueueLink } from "./YouTubeLink";
 import { DiscogsCredit } from "./DiscogsCredit";
 import { KeepCrate } from "./KeepCrate";
 import { collectionUrl, isReleaseId, releaseUrl, wantlistUrl } from "@/lib/discogs-links";
@@ -138,7 +138,8 @@ import { ShareButton } from "./ShareButton";
 import { useFinePointer } from "@/client/useFinePointer";
 import { useWideLayout } from "@/client/useWideLayout";
 import { SET_VIEW_TUCKS_VIDEO, videoButton, videoPlacement, type VideoStage } from "@/client/videoStage";
-import { currentNotice, noPreviewNotice, SKIP_NOTICE_MS } from "@/client/playerNotice";
+import { currentNotice, noPreviewNotice, passedOverNotice, GONE_REASON, SKIP_NOTICE_MS } from "@/client/playerNotice";
+import { fromHereOn, queueIndexOf, windowFor, PICKED_PLAYS_ALONE, type QueueWindow } from "@/client/playerQueue";
 import { ownershipFrom, wantlistHeart } from "@/client/ownership";
 import { promote, orderByRecent } from "@/client/recentPlaylists";
 import {
@@ -544,18 +545,23 @@ export function CrateApp({
   }, []);
 
   /**
-   * A clip that will never play is about to be skipped: keep the reason, with
-   * the track's name, for long enough to read. The player's own message goes
-   * the moment the next clip loads, which is about a second later.
+   * A clip that will never play is about to be skipped, or has just been
+   * passed over: keep the reason, with the track's name, for long enough to
+   * read. The player's own message goes the moment the next clip loads, which
+   * is about a second later.
    */
-  const noteSkip = useCallback((reason: string) => {
-    setSkipNotice({ text: noPreviewNotice(currentRef.current?.title ?? "", reason), from: reason });
+  const holdNotice = useCallback((text: string, from: string) => {
+    setSkipNotice({ text, from });
     if (skipNoticeTimer.current !== null) window.clearTimeout(skipNoticeTimer.current);
     skipNoticeTimer.current = window.setTimeout(() => {
       skipNoticeTimer.current = null;
       setSkipNotice(null);
     }, SKIP_NOTICE_MS);
   }, []);
+  const noteSkip = useCallback(
+    (reason: string, title?: string) => holdNotice(noPreviewNotice(title ?? currentRef.current?.title ?? "", reason), reason),
+    [holdNotice],
+  );
   useEffect(
     () => () => {
       if (skipNoticeTimer.current !== null) window.clearTimeout(skipNoticeTimer.current);
@@ -1449,6 +1455,13 @@ export function CrateApp({
    * effect for that one clip; anything chosen after plays as usual.
    */
   const pendingResume = useRef<{ key: string; position: number } | null>(null);
+  /**
+   * The clip about to be loaded was picked by hand from somewhere that is not
+   * a set: it starts by itself, at once (client/playerQueue.ts,
+   * PICKED_PLAYS_ALONE). Set by `loadQueue`, used by the next load and no
+   * other — what the queue moves on to afterwards goes to the player as a list.
+   */
+  const pickedAlone = useRef(false);
 
   /**
    * Back to the shuffle from a record you were exploring. Picks up at the
@@ -1466,6 +1479,8 @@ export function CrateApp({
 
   const advance = useCallback(
     (delta: number) => {
+      // Moving on is not picking: whatever comes next goes to the player as a list.
+      pickedAlone.current = false;
       // Running off the end of a record you went to explore means you have
       // heard it: go back to the shuffle rather than wrapping round the EP.
       if (detour && detourEnds(queueIndex, delta, queue.length)) {
@@ -1482,12 +1497,65 @@ export function CrateApp({
     [queue.length, queueIndex, repeatOn, detour, endDetour],
   );
 
+  /*
+   * The stretch of the queue YouTube's player was last given
+   * (client/playerQueue.ts). The player moves through it by itself — when a
+   * clip ends, when a button on a car or a lock screen is pressed — and
+   * `followPlayer` is how the app keeps up.
+   */
+  const loadedWindow = useRef<QueueWindow | null>(null);
+  const queueRef = useRef<Playable[]>(queue);
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+
+  const followPlayer = useCallback((at: number, passed: number[], kept: readonly string[]) => {
+    const given = loadedWindow.current;
+    if (!given) return;
+    // Clips it went over because YouTube no longer has them: say which.
+    const notice = passedOverNotice(passed.map((i) => given.titles[i] ?? ""));
+    if (notice !== null) holdNotice(notice, GONE_REASON);
+    const index = queueIndexOf(given, at, queueRef.current);
+    if (index === null) return; // not in the queue any more: the next thing chosen will load
+    /*
+     * The player is already on it, so there is nothing to load — unless it
+     * has reached the last clip it has with more of the queue beyond, where
+     * its own "next" would only start the clip again. Then the mark is left
+     * clear and the effect below hands it a new stretch, while the clip is
+     * still starting.
+     */
+    const again = windowFor(queueRef.current, index, given, kept);
+    lastLoaded.current = again !== null && again.window === given ? (given.keys[at] ?? null) : null;
+    setQueueIndex(index);
+  }, [holdNotice]);
+
+  // The newest `advance`, for a skip that is decided now and made in a moment.
+  const advanceRef = useRef(advance);
+  useEffect(() => {
+    advanceRef.current = advance;
+  }, [advance]);
+
   const { containerRef, api } = useYouTubePlayer({
     onEnded: () => advance(1),
-    onUnplayable: (reason) => {
-      noteSkip(reason);
-      window.setTimeout(() => advance(1), 900);
+    onUnplayable: (reason, at) => {
+      /*
+       * Which clip: the player says, as a place in the stretch it was given.
+       * Not "the current one" — the player may have gone to this clip by
+       * itself a moment ago, from a button outside the page, and the page has
+       * not drawn that yet.
+       */
+      const given = loadedWindow.current;
+      const known = at !== null && given !== null && given.keys[at] !== undefined;
+      const failed = known ? (given.keys[at] as string) : (currentRef.current?.key ?? null);
+      noteSkip(reason, known ? (given.titles[at] ?? "") : undefined);
+      // Skip in a moment — unless something else has moved the queue by then:
+      // the player going on by itself, or a tap. Two skips for one dead clip
+      // would lose the record after it.
+      window.setTimeout(() => {
+        if ((currentRef.current?.key ?? null) === failed) advanceRef.current(1);
+      }, 900);
     },
+    onMoved: followPlayer,
   });
 
 
@@ -1503,20 +1571,46 @@ export function CrateApp({
     // guard is here as well because the failure mode otherwise is the player
     // silently continuing to show the previous track as if it were this one.
     if (current.videoId === null) return;
+    // The stretch of the queue around it goes to the player with it: the one
+    // it already has, when that still holds this clip.
+    const cut = windowFor(queue, queueIndex, loadedWindow.current, api.playable);
+    if (cut === null) return;
     lastLoaded.current = current.key;
+    loadedWindow.current = cut.window;
     // Picking up after a reload: cued where it was, not started. A reload is
     // not a tap, and phones refuse autoplay without one anyway.
     const resume = pendingResume.current?.key === current.key ? pendingResume.current : null;
     pendingResume.current = null;
-    // The title goes with it so a stall can name the record rather than
+    const alone = PICKED_PLAYS_ALONE && pickedAlone.current;
+    pickedAlone.current = false;
+    // The titles go with it so a stall can name the record rather than
     // reporting an error code that does not exist on this path.
-    api.load(current.videoId, resume === null, current.title, resume?.position);
+    api.load({
+      ids: cut.window.ids,
+      titles: cut.window.titles,
+      at: cut.at,
+      autoplay: resume === null,
+      startSeconds: resume?.position,
+      alone,
+    });
+  }, [api, current, queue, queueIndex]);
 
-    // New track: throw away the tempo evidence gathered for the previous one.
+  /*
+   * A new track, however it came to be the current one — chosen here, or
+   * reached by the player on its own: throw away the tempo evidence gathered
+   * for the one before. Separate from loading, because a track the player
+   * moved to by itself is never loaded by us.
+   */
+  const heardKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = current?.key ?? null;
+    if (key === heardKey.current) return;
+    heardKey.current = key;
+    if (key === null) return;
     detector.reset();
     tapper.current.reset();
     setTapCount(0);
-  }, [api, current, detector]);
+  }, [current, detector]);
 
   /*
    * A clip Discogs gave no runtime for: the first time it plays, YouTube
@@ -1540,7 +1634,7 @@ export function CrateApp({
    * exploring a record.
    */
   const loadQueue = useCallback(
-    (items: Playable[], index: number): boolean => {
+    (items: Playable[], index: number, picked: boolean = false): boolean => {
       if (items.length === 0) return false;
 
       const plan = queueFrom(items, index);
@@ -1576,6 +1670,7 @@ export function CrateApp({
       setQueueIndex(plan.index);
       lastLoaded.current = null;
       waitingFor.current = null;
+      pickedAlone.current = picked;
       return true;
     },
     [say, prioritize, source],
@@ -1588,8 +1683,8 @@ export function CrateApp({
    * want to be.
    */
   const playFrom = useCallback(
-    (items: Playable[], index: number) => {
-      if (loadQueue(items, index)) setDetour(null);
+    (items: Playable[], index: number, picked: boolean = false) => {
+      if (loadQueue(items, index, picked)) setDetour(null);
     },
     [loadQueue],
   );
@@ -1615,7 +1710,7 @@ export function CrateApp({
     }
     const order = runningOrder(first, recordDetailById.get(releaseId) ?? null, allPlayables, null);
     const queue = recordQueue(order);
-    playFrom(queue.length > 0 ? queue : [first], 0);
+    playFrom(queue.length > 0 ? queue : [first], 0, true);
   }, [allPlayables, recordDetailById, playFrom, say]);
 
   /*
@@ -1715,7 +1810,7 @@ export function CrateApp({
   const playRecord = useCallback(
     (items: Playable[], index: number, label: string) => {
       const saved = { queue, index: queueIndex };
-      if (!loadQueue(items, index)) return;
+      if (!loadQueue(items, index, true)) return;
       setDetour((existing) => beginDetour(existing, saved.queue, saved.index, label));
       // B is a key: only worth saying where there's a keyboard.
       say(`Exploring ${label} — ${finePointer ? "B or " : ""}Back to shuffle returns you`);
@@ -2565,7 +2660,7 @@ export function CrateApp({
         return;
       }
 
-      playFrom(previewables, 0);
+      playFrom(previewables, 0, true);
       say(`Previewing ${release.artist} — ${release.title}`);
     },
     [bpmByClip, playFrom, say],
@@ -3130,6 +3225,8 @@ export function CrateApp({
   const videoCovered = !isDesktop && current !== null && (videoTucked || pullListOpen);
   const videoToggle = videoButton(videoStage);
   const playerNotice = currentNotice(api.error, skipNotice);
+  /** The player's own list from the playing clip on: what "Carry on in YouTube" opens. */
+  const youTubeQueue = useMemo(() => fromHereOn(api.playable, current?.videoId), [api.playable, current]);
   /** Whose record it is, said to someone who can't take it out of a shared set. */
   const refuseRemove = (entry: number) => {
     if (!activePlaylist) return;
@@ -3990,7 +4087,9 @@ export function CrateApp({
               <TrackList
                 items={visible}
                 currentKey={current?.key ?? null}
-                onPlay={(index) => playFrom(visible, index)}
+                // A row in a set is the set being played from there; a row
+                // anywhere else is a track being picked.
+                onPlay={(index) => playFrom(visible, index, activePlaylist === null)}
                 onAdd={activePlaylist ? undefined : (item, choose) => quickAdd(item, { choose })}
                 addLabel={addLabel}
                 onRemove={
@@ -4130,6 +4229,7 @@ export function CrateApp({
           containerRef={containerRef}
           api={api}
           notice={playerNotice}
+          youTubeQueue={youTubeQueue}
           tucked={videoTucked}
           covered={!isDesktop && current !== null && videoTucked}
           current={current}
@@ -4588,8 +4688,10 @@ export function CrateApp({
                 here) is the honest answer, and this is the way out to it.
               */}
               {current?.videoId && (
-                <div className="mt-2">
+                <div className="mt-2 space-y-2">
                   <YouTubeLink videoId={current.videoId} />
+                  {/* And what follows it: a locked phone and a car's buttons are YouTube's app's to do. */}
+                  <YouTubeQueueLink ids={youTubeQueue} />
                 </div>
               )}
 
