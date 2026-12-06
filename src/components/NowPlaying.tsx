@@ -23,7 +23,7 @@ import {
   Waveform,
 } from "./Icons";
 import { ShareButton } from "./ShareButton";
-import { YouTubeLink } from "./YouTubeLink";
+import { YouTubeLink, YouTubeQueueLink } from "./YouTubeLink";
 import { DiscogsCredit } from "./DiscogsCredit";
 import { isReleaseId, releaseUrl } from "@/lib/discogs-links";
 import { WantButton, type WantHeart } from "./WantButton";
@@ -31,6 +31,9 @@ import { TagEditor } from "./TagEditor";
 import { writeClipDrag } from "@/client/clipDrag";
 import { useFinePointer } from "@/client/useFinePointer";
 import { useLocalFlag } from "@/client/useLocalPreference";
+
+/** One empty list for "nothing to carry on with", so a default never looks like a change. */
+const NO_IDS: readonly string[] = [];
 
 export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -403,6 +406,7 @@ export function NowPlaying({
   notice = null,
   tucked = false,
   covered = false,
+  youTubeQueue = NO_IDS,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
   api: PlayerApi;
@@ -459,6 +463,8 @@ export function NowPlaying({
   tucked?: boolean;
   /** The player is behind the list right now — on a phone, and tucked. Nothing in it can be reached. */
   covered?: boolean;
+  /** The player's own list from the playing clip onwards, for "Carry on in YouTube". */
+  youTubeQueue?: readonly string[];
 }) {
   const progress = api.duration > 0 ? (api.currentTime / api.duration) * 100 : 0;
   // The track that's playing can be picked up and dropped on a playlist, the
@@ -882,6 +888,8 @@ export function NowPlaying({
             {/* The clip in YouTube itself, for the notes people keep there. */}
             <YouTubeLink videoId={current?.videoId} />
           </div>
+          {/* What's playing and what follows, in YouTube's own app: the way to a locked screen and a car's buttons. */}
+          <YouTubeQueueLink ids={youTubeQueue} />
 
           <p className="text-center font-mono text-[10px] text-neutral-600">
             {queueLength > 0

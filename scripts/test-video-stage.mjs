@@ -206,16 +206,23 @@ check("a visit to a set starts with its list full height", () => {
 
 check("the player says when it needs a press, and stops saying it", () => {
   assert.equal(hook.split("setNeedsPress(true)").length - 1, 2, "the two refusals: a stalled start, and a press that did nothing");
-  assert.equal(hook.split("setNeedsPress(false)").length - 1, 3, "cleared on playing, on a new clip, and on an error");
+  assert.equal(
+    hook.split("setNeedsPress(false)").length - 1,
+    4,
+    "cleared on playing, on a new clip, on an error, and when the player moves on by itself",
+  );
   assert.match(hook, /setStatus\("playing"\);\s*setError\(null\);\s*setNeedsPress\(false\);/);
-  assert.match(hook, /needsPress,\s*load,/, "the hook no longer returns it");
+  assert.match(hook, /needsPress,\s*playable,\s*load,/, "the hook no longer returns it");
 });
 
 check("a skip hands over its reason, and the app keeps it for the playhead", () => {
-  assert.equal(hook.split("onUnplayableRef.current(").length - 1, 2);
-  assert.match(hook, /onUnplayableRef\.current\(reason\)/);
-  assert.match(hook, /onUnplayableRef\.current\(failure\.message\)/);
-  assert.match(app, /onUnplayable: \(reason\) => \{\s*noteSkip\(reason\);/);
+  // A stalled start, an error YouTube reports, and a clip its list has dropped
+  // — each with which clip it was, so the message can name it.
+  assert.equal(hook.split("onUnplayableRef.current(").length - 1, 3);
+  assert.match(hook, /onUnplayableRef\.current\(reason, stalled\)/);
+  assert.match(hook, /onUnplayableRef\.current\(failure\.message, failed\)/);
+  assert.match(hook, /onUnplayableRef\.current\(GONE_REASON, request\.at\)/);
+  assert.match(app, /onUnplayable: \(reason, at\) => \{[\s\S]{0,900}?noteSkip\(reason, known \? \(given\.titles\[at\] \?\? ""\) : undefined\);/);
   assert.match(app, /const playerNotice = currentNotice\(api\.error, skipNotice\);/);
 });
 

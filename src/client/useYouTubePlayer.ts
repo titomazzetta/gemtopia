@@ -10,9 +10,21 @@ import {
   shouldSkipOnStall,
   stallVerdict,
   watchdogAction,
+  PLAYER_STATE,
   PLAY_CONFIRM_MS,
   START_TIMEOUT_MS,
 } from "./playbackWatchdog";
+import {
+  clipInAddress,
+  droppedFrom,
+  locate,
+  passedOver,
+  playerMap,
+  playerPositionFor,
+  sameList,
+  PLAYER_OWNS_QUEUE,
+} from "./playerQueue";
+import { GONE_REASON } from "./playerNotice";
 
 /**
  * Thin wrapper around the YouTube IFrame Player API.
@@ -62,6 +74,18 @@ function autoplayPermitted(): boolean {
 export interface YTPlayer {
   loadVideoById(id: string, start?: number): void;
   cueVideoById(id: string, start?: number): void;
+  /** A list of clips, starting at one of them. Positions count in the player's own list (see playerQueue.ts). */
+  loadPlaylist(list: { playlist: string[]; index?: number; startSeconds?: number }): void;
+  cuePlaylist(list: { playlist: string[]; index?: number; startSeconds?: number }): void;
+  playVideoAt(index: number): void;
+  /** The player's list: ours, less the clips YouTube has no upload for. Empty or absent until it is known. */
+  getPlaylist(): string[] | null | undefined;
+  getPlaylistIndex(): number;
+  /**
+   * The youtube.com address of the clip that is loaded. Read for the clip's id:
+   * it is right as soon as a clip starts to load, which the position is not.
+   */
+  getVideoUrl(): string;
   playVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
@@ -145,10 +169,16 @@ export interface PlayerApi {
    */
   needsPress: boolean;
   /**
-   * `startSeconds` cues or starts the clip part-way in: picking up where a
-   * reload left off. Omitted, the clip starts from the top.
+   * The clips the player holds, in order: the stretch it was given, less the
+   * ones YouTube has no upload for. Empty while it holds a single clip, and
+   * until it has said what it kept.
    */
-  load(videoId: string, autoplay: boolean, title?: string, startSeconds?: number): void;
+  playable: string[];
+  /**
+   * Play (or cue) one clip of a stretch of the queue. The player is given the
+   * whole stretch, so that it has a next and a previous of its own.
+   */
+  load(request: QueueLoad): void;
   play(): void;
   pause(): void;
   toggle(): void;
@@ -157,10 +187,45 @@ export interface PlayerApi {
   setVolume(value: number): void;
 }
 
+/** One clip to play, and the stretch of the queue around it (client/playerQueue.ts cuts the stretch). */
+export interface QueueLoad {
+  /** The clips' YouTube ids, in queue order. */
+  ids: string[];
+  /** Their titles, same order, for the message a stall produces. */
+  titles: string[];
+  /** Which of them to play. */
+  at: number;
+  autoplay: boolean;
+  /**
+   * Start it by itself, at once, and leave the rest for the track after it:
+   * it was picked by hand (playerQueue.ts, PICKED_PLAYS_ALONE). Only for a
+   * clip that is to play; one that is cued has no hurry.
+   */
+  alone?: boolean;
+  /**
+   * Cue or start the clip part-way in: picking up where a reload left off.
+   * Omitted, the clip starts from the top.
+   */
+  startSeconds?: number;
+}
+
 export function useYouTubePlayer(options: {
+  /** The clip finished and the player has nothing after it. */
   onEnded: () => void;
-  /** The clip will never play and the queue should move on. `reason` is the sentence shown for it. */
-  onUnplayable: (reason: string) => void;
+  /**
+   * The clip will never play and the queue should move on. `reason` is the
+   * sentence shown for it; `at` is which clip of the stretch last handed over
+   * it was, or null when that is not known.
+   */
+  onUnplayable: (reason: string, at: number | null) => void;
+  /**
+   * The player is on another clip of the stretch it was given, by its own
+   * doing: a clip ended, a button on a car or a lock screen was pressed, or
+   * the clip that was asked for is one YouTube has dropped. `at` is the
+   * position in that stretch; `passed` are the positions it went over because
+   * YouTube has no upload for them; `kept` is the player's own list.
+   */
+  onMoved?: (at: number, passed: number[], kept: readonly string[]) => void;
 }): { api: PlayerApi; containerRef: React.RefObject<HTMLDivElement | null> } {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayer | null>(null);
@@ -171,10 +236,12 @@ export function useYouTubePlayer(options: {
   // render, so React's concurrent rendering can never observe a torn value.
   const onEndedRef = useRef(options.onEnded);
   const onUnplayableRef = useRef(options.onUnplayable);
+  const onMovedRef = useRef(options.onMoved);
   useEffect(() => {
     onEndedRef.current = options.onEnded;
     onUnplayableRef.current = options.onUnplayable;
-  }, [options.onEnded, options.onUnplayable]);
+    onMovedRef.current = options.onMoved;
+  }, [options.onEnded, options.onUnplayable, options.onMoved]);
 
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<PlaybackStatus>("idle");
@@ -183,6 +250,7 @@ export function useYouTubePlayer(options: {
   const [volume, setVolumeState] = useState(80);
   const [error, setError] = useState<string | null>(null);
   const [needsPress, setNeedsPress] = useState(false);
+  const [playable, setPlayable] = useState<string[]>([]);
 
   /*
    * Stall detection. Kept in refs, and the two controls are stable callbacks,
@@ -207,12 +275,50 @@ export function useYouTubePlayer(options: {
    * Only the newest request is kept. If someone clicks three records while
    * the player loads, they want the third one, not a burst of three.
    */
-  const pendingLoad = useRef<{
-    videoId: string;
-    autoplay: boolean;
-    title: string;
-    startSeconds?: number;
-  } | null>(null);
+  const pendingLoad = useRef<QueueLoad | null>(null);
+
+  /*
+   * The stretch of the queue the player was last given, and what is known
+   * about where it is in it. All refs: the player's events arrive outside
+   * React, several a second, and none of this is drawn. Positions are counted
+   * in the stretch as the app gave it, never in the player's own list.
+   *
+   *   given    the stretch handed over, or null while the player holds a
+   *            single clip (the switch is off, or the clip is being tried by
+   *            itself before its stretch goes over)
+   *   base     where in the stretch the player's list begins: it is handed
+   *            the stretch from the wanted clip on, and started at its first
+   *            clip, because a position further in cannot be trusted
+   *            (playerQueue.ts, 1 and 2)
+   *   map      for each position in the player's list, the position in ours;
+   *            null until the player's list has been read
+   *   want     a position that was asked for, until a clip is seen to begin
+   *   at       the position the player is known to be on
+   *   alone    a clip being played by itself: its position, so that a failure
+   *            can say which clip failed
+   */
+  const given = useRef<{ ids: string[]; titles: string[] } | null>(null);
+  const base = useRef(0);
+  const listMap = useRef<number[] | null>(null);
+  const want = useRef<number | null>(null);
+  const at = useRef<number | null>(null);
+  const alone = useRef<number | null>(null);
+  /**
+   * The clip the player held when another was asked for. Its last events can
+   * still be on their way, and they are not news about the clip that was
+   * asked for.
+   */
+  const leaving = useRef<string | null>(null);
+  /**
+   * A stretch waiting to be handed over: its first clip has been cued by
+   * itself and has not answered yet. See `startPlayback` for why it goes
+   * first.
+   */
+  const probe = useRef<{ request: QueueLoad; start: number | undefined } | null>(null);
+  /** False from a load until the new clip shows a sign of life: the old clip's own pause is not news about the new one. */
+  const stirred = useRef(true);
+  /** False from a move or a load until the clip plays: the player reports the last clip's length for a moment. */
+  const lengthKnown = useRef(false);
 
   /*
    * A press of play that arrived before the player existed. Separate from
@@ -256,11 +362,17 @@ export function useYouTubePlayer(options: {
       const reason = describeStall(stallTitle.current, allowed);
       setStatus("error");
       setError(reason);
+      // Whatever was asked for has had its answer, and it is this.
+      const stalled = want.current ?? at.current ?? alone.current;
+      if (want.current !== null) {
+        at.current = want.current;
+        want.current = null;
+      }
 
       // Only a dead upload advances. Skipping a policy block would skip the
       // whole crate, one record every eight seconds, for a reason that has
       // nothing to do with any of them.
-      if (shouldSkipOnStall(verdict)) onUnplayableRef.current(reason);
+      if (shouldSkipOnStall(verdict)) onUnplayableRef.current(reason, stalled);
       // A block is cured by pressing the player, so say the player is needed.
       else setNeedsPress(true);
     }, START_TIMEOUT_MS);
@@ -324,6 +436,43 @@ export function useYouTubePlayer(options: {
     attemptPlay(0);
   }, [clearPlayConfirm]);
 
+  /** The id of the clip the player has loaded, from its address. Null when it has none to give. */
+  const loadedClip = useCallback((player: YTPlayer): string | null => {
+    try {
+      return clipInAddress(player.getVideoUrl());
+    } catch {
+      return null; // mid-teardown, or a player without the call
+    }
+  }, []);
+
+  /**
+   * One clip by itself, as every clip used to be loaded. The player then has
+   * no next or previous. `position` is which clip of the stretch it is.
+   */
+  const startSingle = useCallback(
+    (videoId: string, position: number | null, autoplay: boolean, start: number | undefined) => {
+      const player = playerRef.current;
+      if (!player) return;
+      given.current = null;
+      listMap.current = null;
+      want.current = null;
+      at.current = null;
+      probe.current = null;
+      alone.current = position;
+      setPlayable((held) => (held.length === 0 ? held : []));
+      if (autoplay) {
+        player.loadVideoById(videoId, start);
+        // Armed only when playback was actually asked for. A cued clip is
+        // sitting there on purpose and is not stuck.
+        armStallTimer();
+      } else {
+        clearStallTimer();
+        player.cueVideoById(videoId, start);
+      }
+    },
+    [armStallTimer, clearStallTimer],
+  );
+
   /*
    * The part that needs a live player. Split out so `onReady` can replay a
    * request that arrived too early without duplicating any of it.
@@ -335,27 +484,246 @@ export function useYouTubePlayer(options: {
    * the whole fix.
    */
   const startPlayback = useCallback(
-    (videoId: string, autoplay: boolean, title: string, startSeconds?: number) => {
+    (request: QueueLoad) => {
       const player = playerRef.current;
       if (!player) return;
-      stallTitle.current = title;
-      // YouTube takes the start as a second argument; undefined means the top.
-      const start = startSeconds !== undefined && startSeconds > 0 ? Math.floor(startSeconds) : undefined;
+      const videoId = request.ids[request.at];
+      if (videoId === undefined) return;
+      stallTitle.current = request.titles[request.at] ?? "";
+      // YouTube takes the start as a number of seconds; undefined means the top.
+      const start =
+        request.startSeconds !== undefined && request.startSeconds > 0 ? Math.floor(request.startSeconds) : undefined;
+      // A cued clip reports where it will start from, so the scrubber shows
+      // the position it was left at rather than 0:00.
+      if (!request.autoplay && start !== undefined) setCurrentTime(start);
 
-      if (autoplay) {
-        player.loadVideoById(videoId, start);
-        // Armed only when playback was actually asked for. A cued clip is
-        // sitting there on purpose and is not stuck.
+      stirred.current = false;
+      lengthKnown.current = false;
+      probe.current = null;
+
+      if (!PLAYER_OWNS_QUEUE) {
+        startSingle(videoId, request.at, request.autoplay, start);
+        return;
+      }
+
+      leaving.current = loadedClip(player);
+
+      /*
+       * Already the player's list, and its own account of it is known: move
+       * inside it. No new list means no request to YouTube to resolve one,
+       * and the player keeps the "previous" it has built up. The position is
+       * one in its own list, read from that list, so it is exact.
+       */
+      const map = listMap.current;
+      if (
+        request.autoplay &&
+        start === undefined &&
+        map !== null &&
+        request.at >= base.current &&
+        sameList(given.current?.ids ?? null, request.ids)
+      ) {
+        given.current = { ids: request.ids, titles: request.titles };
+        alone.current = null;
+        const where = playerPositionFor(map, request.at);
+        if (where === null) {
+          /*
+           * Neither this clip nor anything after it is in the player's list:
+           * YouTube has none of them. Nothing to load; say what a single clip
+           * would have said, and let the queue move on.
+           */
+          want.current = null;
+          clearStallTimer();
+          player.pauseVideo();
+          setStatus("error");
+          setError(GONE_REASON);
+          onUnplayableRef.current(GONE_REASON, request.at);
+          return;
+        }
+        want.current = where.lands;
+        player.playVideoAt(where.position);
+        armStallTimer();
+        if (where.skipped) {
+          /*
+           * The clip that was asked for is one YouTube dropped, so the player
+           * has been sent to the next it has. That is known now, not when
+           * the clip begins — and the app is told now, so that the title it
+           * shows is never that of a clip nothing is going to play.
+           */
+          stallTitle.current = request.titles[where.lands] ?? "";
+          const gone = droppedFrom(request.ids, map, base.current).filter((i) => i >= request.at && i < where.lands);
+          onMovedRef.current?.(
+            where.lands,
+            gone,
+            map.map((i) => request.ids[i] as string),
+          );
+        }
+        return;
+      }
+
+      const picked = request.alone === true && request.autoplay;
+      const lastOfItsStretch = request.ids.length - request.at <= 1;
+      if (picked || lastOfItsStretch) {
+        /*
+         * By itself. Picked by hand, so it starts at once and the next track
+         * brings the list (it is not in the list the player has — that was
+         * the case above, and is as quick). Or there is nothing after it to
+         * hand over: a list of one has no next, and costs the wait anyway.
+         */
+        startSingle(videoId, request.at, request.autoplay, start);
+        return;
+      }
+
+      /*
+       * A new list. The clip goes first, by itself and only cued, and its
+       * stretch follows when it answers (`startList`).
+       *
+       * Because of what a list does when its first clip is one the player
+       * will not play: nothing. No error, no change of state, and the clip
+       * before carries on (playerQueue.ts, 6) — and nothing it can be asked
+       * tells that apart from a list that is still on its way. A clip cued by
+       * itself does answer, in well under a tenth of a second: "cued", or an
+       * error with its code. Trying it first costs about that, and turns the
+       * one silent failure into one that is reported.
+       *
+       * Whatever is sounding is stopped first, by us: the cue would stop it
+       * a moment later, and a moment of the old track under the new title is
+       * a moment too long.
+       */
+      given.current = null;
+      listMap.current = null;
+      want.current = null;
+      at.current = null;
+      alone.current = request.at;
+      probe.current = { request, start };
+      if (request.autoplay) {
+        try {
+          const sounding = player.getPlayerState();
+          if (sounding === PLAYER_STATE.PLAYING || sounding === PLAYER_STATE.BUFFERING) player.pauseVideo();
+        } catch {
+          /* nothing to stop */
+        }
         armStallTimer();
       } else {
         clearStallTimer();
-        player.cueVideoById(videoId, start);
-        // A cued clip reports where it will start from, so the scrubber
-        // shows the position it was left at rather than 0:00.
-        if (start !== undefined) setCurrentTime(start);
       }
+      player.cueVideoById(videoId, start);
     },
-    [armStallTimer, clearStallTimer],
+    [armStallTimer, clearStallTimer, loadedClip, startSingle],
+  );
+
+  /**
+   * The clip that was tried by itself has been cued: YouTube has it and will
+   * play it here. Now its stretch of the queue, from it on, started at its
+   * first clip.
+   *
+   * Never started further in — a clip YouTube has dropped ahead of a position
+   * makes the position mean another clip, and one past the end plays the
+   * first while claiming the last (playerQueue.ts, 1 and 2). Started at the
+   * first, and with the first known to be there, the list begins where it was
+   * asked to.
+   */
+  const startList = useCallback(() => {
+    const player = playerRef.current;
+    const asked = probe.current;
+    if (!player || !asked) return;
+    probe.current = null;
+    const { request, start } = asked;
+    given.current = { ids: request.ids, titles: request.titles };
+    base.current = request.at;
+    listMap.current = null;
+    at.current = null;
+    alone.current = null;
+    want.current = request.at;
+    // The clip it holds is the one that is wanted: there is nothing being left.
+    leaving.current = null;
+    const list = { playlist: request.ids.slice(request.at), index: 0, startSeconds: start };
+    if (request.autoplay) player.loadPlaylist(list);
+    else player.cuePlaylist(list);
+  }, []);
+
+  /**
+   * A clip has begun — it is buffering, cued or playing — or has failed
+   * (`state` null). Which one is it, and is that news?
+   *
+   * The clip's address says which (playerQueue.ts, 3). If it was asked for,
+   * that request is done. If it was not, the player moved by itself — a clip
+   * ended, or a button on a car or a lock screen was pressed — and the app is
+   * told, so that what it shows is what is playing.
+   *
+   * Nothing here ever sends the player anywhere. It is only read.
+   */
+  const settle = useCallback(
+    (state: number | null) => {
+      const player = playerRef.current;
+      const list = given.current;
+      if (!player || !list) return;
+      let players: string[] | null | undefined;
+      let position: number;
+      let clip: string | null;
+      try {
+        players = player.getPlaylist();
+        position = player.getPlaylistIndex();
+        clip = clipInAddress(player.getVideoUrl());
+      } catch {
+        return; // mid-teardown
+      }
+      const wanted = want.current;
+      // The clip that is being left, still talking: not the one asked for.
+      if (wanted !== null && clip !== null && clip === leaving.current && clip !== list.ids[wanted]) return;
+      // With no address there is only the position, and after a jump that
+      // reads the old clip until the new one plays.
+      if (wanted !== null && clip === null && state === PLAYER_STATE.BUFFERING) return;
+      if (!Array.isArray(players) || players.length === 0) return;
+      const map = playerMap(list.ids, base.current, players);
+      if (map === null) return; // not the list it was given: an earlier one, not yet replaced
+      let lands: number | undefined;
+      if (wanted !== null && clip !== null && clip === list.ids[wanted] && map.includes(wanted)) {
+        // The clip that was asked for. Said outright, because the same clip
+        // can be in a stretch twice and the position cannot yet say which.
+        lands = wanted;
+      } else {
+        const here = locate(players, position, clip);
+        lands = here === null ? undefined : map[here];
+      }
+      if (lands === undefined) return;
+
+      listMap.current = map;
+      // Kept for the page only when it has changed.
+      const kept = players;
+      setPlayable((held) => (sameList(held, kept) ? held : kept.slice()));
+
+      if (wanted !== null) {
+        want.current = null;
+        leaving.current = null;
+        at.current = lands;
+        if (lands === wanted) return;
+        /*
+         * Not the clip that was asked for. YouTube has dropped that one and
+         * this is the next it has — or a button outside the page got in
+         * first. Either way the app has to be told where the player is, with
+         * the clips that were passed over on the way.
+         */
+        stallTitle.current = list.titles[lands] ?? "";
+        const gone = lands > wanted ? droppedFrom(list.ids, map, base.current).filter((i) => i >= wanted && i < lands) : [];
+        onMovedRef.current?.(lands, gone, kept);
+        return;
+      }
+
+      const from = at.current;
+      if (from === lands) return;
+      at.current = lands;
+      if (from === null) return;
+      // The player moved by itself: a clip ended, or a button outside the page.
+      stallTitle.current = list.titles[lands] ?? "";
+      lengthKnown.current = false;
+      setCurrentTime(0);
+      setDuration(0);
+      setError(null);
+      setNeedsPress(false);
+      if (state !== null) armStallTimer();
+      onMovedRef.current?.(lands, passedOver(from, lands, droppedFrom(list.ids, map, base.current)), kept);
+    },
+    [armStallTimer],
   );
 
   useEffect(() => {
@@ -391,7 +759,7 @@ export function useYouTubePlayer(options: {
                 // Deliberately still autoplays. The gesture that asked for
                 // this happened seconds ago and has not been withdrawn;
                 // honouring it late is what the viewer is waiting for.
-                startPlayback(queued.videoId, queued.autoplay, queued.title, queued.startSeconds);
+                startPlayback(queued);
               }
 
               // A press of play that landed before the player did. Replayed
@@ -411,9 +779,38 @@ export function useYouTubePlayer(options: {
                * reports nothing at all, which left the player sitting at 0:00
                * forever with a track that was never going to play.
                */
-              const action = watchdogAction(state);
-              if (action === "clear") clearStallTimer();
-              else if (action === "extend") armStallTimer();
+              /*
+               * A load pauses whatever was playing, and that pause arrives
+               * here first. It is the old clip's last word, not the new
+               * one's first: counting it as "started" would stop the watch
+               * on a clip that has shown nothing yet.
+               */
+              if (state !== PLAYER_STATE.PAUSED && state !== PLAYER_STATE.ENDED) stirred.current = true;
+              if (state === PLAYER_STATE.CUED) lengthKnown.current = true;
+              if (stirred.current) {
+                const action = watchdogAction(state);
+                if (action === "clear") clearStallTimer();
+                else if (action === "extend") armStallTimer();
+              }
+
+              /*
+               * The clip that was tried by itself says it is cued: now its
+               * stretch of the queue. The address is looked at because a cue
+               * of something else may only now be reporting.
+               */
+              const trying = probe.current;
+              if (trying !== null && state === PLAYER_STATE.CUED) {
+                const held = playerRef.current ? loadedClip(playerRef.current) : null;
+                if (held === null || held === trying.request.ids[trying.request.at]) {
+                  startList();
+                  return;
+                }
+              }
+
+              // A clip beginning is the moment to ask the player which clip it is.
+              if (state === PLAYER_STATE.BUFFERING || state === PLAYER_STATE.PLAYING || state === PLAYER_STATE.CUED) {
+                settle(state);
+              }
 
               // Any sign of life answers the question the confirm timer was
               // about to ask, including a press on the player's own controls.
@@ -431,9 +828,12 @@ export function useYouTubePlayer(options: {
                 setStatus("playing");
                 setError(null);
                 setNeedsPress(false);
+                lengthKnown.current = true;
                 setDuration(playerRef.current?.getDuration() ?? 0);
               } else if (state === YT.PlayerState.PAUSED) {
-                setStatus("paused");
+                // Not while another clip is on its way: that pause is the old
+                // one being put down, and the button should not blink for it.
+                if (stirred.current) setStatus("paused");
               } else if (state === YT.PlayerState.BUFFERING) {
                 setStatus("loading");
               }
@@ -450,11 +850,25 @@ export function useYouTubePlayer(options: {
                * bad, one per browser.
                */
               clearStallTimer();
+              probe.current = null;
+              /*
+               * Which clip failed? The one the player is on — which it may
+               * have gone to by itself a moment ago, from a button outside
+               * the page or the end of the clip before. So it is asked, and
+               * the app hears of the move before it hears of the failure.
+               */
+              settle(null);
+              const failed = want.current ?? at.current ?? alone.current;
+              if (want.current !== null) {
+                // What was asked for has been answered, with this.
+                at.current = want.current;
+                want.current = null;
+              }
               const failure = describePlaybackError(event.data);
               setStatus("error");
               setError(failure.message);
               setNeedsPress(false);
-              if (failure.permanent) onUnplayableRef.current(failure.message);
+              if (failure.permanent) onUnplayableRef.current(failure.message, failed);
             },
           },
         });
@@ -490,7 +904,9 @@ export function useYouTubePlayer(options: {
       try {
         setCurrentTime(player.getCurrentTime() ?? 0);
         const d = player.getDuration() ?? 0;
-        if (d > 0) setDuration(d);
+        // Until the clip plays the player still reports the last one's
+        // length, and a length is something the app keeps (learnDuration).
+        if (d > 0 && lengthKnown.current) setDuration(d);
       } catch {
         /* player mid-teardown */
       }
@@ -501,21 +917,22 @@ export function useYouTubePlayer(options: {
   }, [ready]);
 
   const load = useCallback(
-    (videoId: string, autoplay: boolean, title = "", startSeconds?: number) => {
+    (request: QueueLoad) => {
+      const start = request.startSeconds;
       setError(null);
       setNeedsPress(false);
-      setCurrentTime(startSeconds !== undefined && startSeconds > 0 ? Math.floor(startSeconds) : 0);
+      setCurrentTime(start !== undefined && start > 0 ? Math.floor(start) : 0);
       setDuration(0);
       setStatus("loading");
 
       if (!playerRef.current) {
         // Queue it and show "loading" rather than doing nothing at all. The
         // status is honest: the clip really is on its way.
-        pendingLoad.current = { videoId, autoplay, title, startSeconds };
+        pendingLoad.current = request;
         return;
       }
 
-      startPlayback(videoId, autoplay, title, startSeconds);
+      startPlayback(request);
     },
     [startPlayback],
   );
@@ -567,6 +984,7 @@ export function useYouTubePlayer(options: {
       volume,
       error,
       needsPress,
+      playable,
       load,
       play,
       pause,
