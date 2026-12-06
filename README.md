@@ -735,6 +735,66 @@ player again. `npm run test:video-stage` fails if this section and that
 constant ever disagree. The public page a share link opens has its own player
 and never covers it.
 
+### The buttons outside the page: a car, a headset, the lock screen
+
+They did nothing, and the cause could be measured. Handed one clip, YouTube's
+player tells the phone it can play, pause and seek — and switches *next* and
+*previous* off, because there is nothing to skip to. Handed a list, the same
+player switches them on. The app used to hand it one clip at a time.
+
+Now it hands over the queue from the wanted track onwards, sixty clips at
+most, with `loadPlaylist` — a documented call of the same embedded player —
+and the player moves through it by itself: on a press from the car, or when a
+clip ends. The app follows.
+
+Following is the hard part, because the player says very little about itself.
+What it was seen to do — the real player, driven by hand on 2026-12-05 and
+2026-12-06, first in YouTube's own embed page and then through the iframe API
+from a page of this site — is written out, numbered, at the top of
+`src/client/playerQueue.ts`, and each rule in the code is there for one of
+them:
+
+| YouTube's player… | …so the app |
+| --- | --- |
+| drops clips it has no upload for, silently, and counts its places in what is left | lines its list up against the one it gave, and says which track was passed over and why |
+| asked for a place past the end, plays the first clip and claims the last | only ever starts a list at its first clip — the list is cut to begin at the wanted track |
+| reports the wrong place for a moment after a jump, and the right clip address always | reads the clip's address (`getVideoUrl`) to know what is on, and the place only to break a tie |
+| on a clip its owner won't allow outside YouTube, stops and stays there | hears the error, names the track, and moves on once — by a place in the list the player already has |
+| given a list whose first clip it will not play, does nothing and reports nothing; whatever was on keeps playing | tries the clip by itself first (cued, under a tenth of a second) and hands over the list only when it answers |
+| says "ended" only after the last clip of a list; at the ends, next and previous restart the clip | cuts a new list when the player reaches the last clip it has and the queue goes on |
+
+`e2e/lib/yt-stub.js` misbehaves in every one of those ways and `npm run e2e --
+car` drives the app through them. One thing is checked after each step: the
+track the page names is the clip that is sounding. The hook itself, unmodified,
+was then run against YouTube's real player from this site and did the same.
+
+**What it costs, and where it isn't paid.** A list takes longer to start than a
+clip: measured with the real player inside this site's page, a clip by itself
+was playing 217–277 ms after it was asked for; handed over with its list,
+546–956 ms. So a track you *pick* — a row in your collection, a search result,
+a record you are exploring — still starts by itself, at once, and its list goes
+to the player with the track after it. A set, a shuffle, and the track that was
+on when you reloaded are handed over straight away, so the buttons work from
+the first track.
+
+**Carry on in YouTube**, under the player, opens what is playing and what
+follows as a list on YouTube itself — where a Premium member's phone keeps
+playing with the screen off, which a player inside a web page cannot do. It is
+a link and nothing more: `youtube.com/watch_videos`, an address YouTube does
+not document. It keeps the first fifty clips, and one clip YouTube has no
+upload for makes it discard the whole list (both seen, 2026-12-05) — so the
+link is built only from the player's own list, which has those clips taken out
+already.
+
+**What a desk could not check.** Whether a car's or a lock screen's buttons
+reach a player inside a web page at all is the phone's decision, and that needs
+a phone and a car. What was measured is the cause that sat on this side: the
+player had next and previous switched off, and now has them on.
+
+Two constants in `src/client/playerQueue.ts`: `PLAYER_OWNS_QUEUE` off loads one
+clip at a time exactly as before; `PICKED_PLAYS_ALONE` off hands over every
+track at once, picked or not.
+
 ### Playlists are Gemtopia's, not Discogs'
 
 Discogs has no playlist concept. The nearest thing is a **List**, and a List is
@@ -858,6 +918,13 @@ playlist to anyone but its owner.**
   playlist entry, a share link or an export — the builders don't read them and
   the API schema refuses the field. The choice of which folders to hide is a
   note on the device, tied to your account and removed when you sign out.
+- **YouTube is told what is playing — and now, a little ahead.** Previews are
+  YouTube's player, so YouTube has always learned each clip as it was played.
+  Since the player is handed the queue
+  ([why](#the-buttons-outside-the-page-a-car-a-headset-the-lock-screen)), it
+  learns up to the next fifty-nine as well: clip ids, in order, nothing else —
+  no account, no set name, no Discogs data. A track you pick by hand still
+  goes alone.
 - **Encrypted on every hop.** HTTPS with two-year HSTS preload to the browser;
   to the database, TLS 1.2+ with the certificate verified and SCRAM channel
   binding, decided in code so a pasted `sslmode=disable` can't switch it off.
@@ -1144,6 +1211,7 @@ scripts/
 ├── test-discogs-notices.mjs   Discogs' two notices: the wording, the screens, the link targets
 ├── test-storage-persistence.mjs  asking the browser to keep the crate: when, and what to claim
 ├── test-video-stage.mjs       where a phone puts the player, the one switch, and that this README says so
+├── test-player-queue.mjs      handing YouTube's player the queue: what goes over, and what its answers mean
 ├── test-source-text.mjs       no hidden characters in the source
 ├── test-pull-list.mjs         the running order you take to the shelves
 ├── test-search-play.mjs       play a search result from the track you asked for
@@ -1204,6 +1272,7 @@ src/
 │   ├── playbackWatchdog.ts    noticing a clip that never started
 │   ├── playerNotice.ts        what the player says when a clip can't be heard, held long enough to read
 │   ├── videoStage.ts          where the player sits on a phone: on screen to listen, behind a set's list
+│   ├── playerQueue.ts         the stretch of the queue YouTube's player is handed, and reading where it is in it
 │   ├── crateFreshness.ts      when a finished sync stops being trusted
 │   ├── bpmScaling.ts          halve/double, and the range it refuses
 │   ├── playlistOrder.ts       moving a row, without an off-by-one
@@ -1213,7 +1282,7 @@ src/
 │   ├── digFeed.ts             More / Dig deeper / That's all here
 │   ├── bpmRange.ts            genre-aware tempo pockets
 │   ├── beatMeter.ts           the live beat meter's states
-│   ├── useYouTubePlayer.ts    the player, first-press playback, stall recovery
+│   ├── useYouTubePlayer.ts    the player: handing it the queue and following it, first-press playback, stall recovery
 │   ├── useCrateCache.ts       what you own, and its persistence
 │   ├── ownership.ts           what the app may claim about what you own
 │   ├── share.ts               exactly what crosses into the share sheet
@@ -1269,6 +1338,7 @@ npm run test:share-card # 13 — what a pasted share link shows a chat, and wher
 npm run test:notices    # 9 — Discogs' two notices: the wording, the screens, the link targets, never nofollow
 npm run test:storage    # 12 — asking the browser to keep the crate: when to ask, when to wait, what to claim
 npm run test:video-stage # 38 — where a phone puts the player, the one switch that turns it off, what the playhead says
+npm run test:player-queue # 72 — handing YouTube's player the queue: what goes over, what its answers mean, and the order the hook must keep
 npm run test:search-play # 7
 npm run test:invites    # 28
 npm run test:manifest   # 8
@@ -1277,10 +1347,10 @@ npm run test:collab-view # 11
 npm run test:chat       # 40
 npm run test:audit-gate # 15
 npm run test:envelope   # 21 — chat encryption: tamper, AAD, rotation
-npm run test:db-tls     # 11 — 996 offline in all
+npm run test:db-tls     # 11 — 1,068 offline in all
 npm run test:source-text # every tracked text file, for hidden characters
 npm run test:api        # 216 checks, needs a running server + Postgres
-npm run e2e             # 179 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
+npm run e2e             # 235 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
 npm run typecheck
 npm run lint
 npm run audit:ci
@@ -1337,6 +1407,20 @@ sentence is changed too. It also covers what came with it: the player's
 messages reaching a phone's playhead, a bin on every row of the Whole list with
 its Undo above the list, and row artwork that is Discogs' cover, never a
 YouTube thumbnail.
+
+**`test-player-queue.mjs`** is in two halves. The first is arithmetic against
+what YouTube's player was seen to do: which clips are handed over, how its list
+lines up against ours once it has dropped some, and which clip it is on when
+its place and its clip's address disagree (the address wins — a place past the
+end was seen to play the first clip and claim the last). The second reads the
+hook for the things that only hold while it keeps doing them in a particular
+order: a list is started at its first clip and nowhere else; that clip is
+tried by itself before the list goes over, because a list that cannot start
+says nothing at all; the part that reads where the player is never sends it
+anywhere; a failure is pinned on the clip the player says it is on, not the
+one the page last drew. It also reads the browser tests' stand-in player, so
+that it cannot quietly become better behaved than the real one. Seventeen
+deliberate breaks of those rules were tried against it; each failed a test.
 
 **`test-env.mjs`** covers the configuration contract, and exists because of a
 bug that reached a user on their very first run. Every optional field rejected a
@@ -1411,6 +1495,14 @@ before a change goes up ([e2e/README.md](./e2e/README.md)).
 - Clips that are private, deleted, or region-blocked on YouTube auto-skip after ~1s.
   The player says which track and why for six seconds, on a phone in the bar
   at the bottom.
+- Next and previous from a car, a headset or the lock screen work once the
+  player has a list: at once in a set, after a shuffle and after a reload;
+  from the following track when you picked one by hand. *Previous* goes back
+  through what has played since, and at the track you picked it starts that
+  track again. Not yet tried on a phone in a car — see
+  [The buttons outside the page](#the-buttons-outside-the-page-a-car-a-headset-the-lock-screen).
+- **Carry on in YouTube** uses an address YouTube doesn't document; it could
+  stop working, and it takes fifty clips at a time.
 - On a phone a set's list covers the YouTube player, which YouTube's embed
   rules don't allow — a decision, with its switch, described under
   [YouTube's player](#youtubes-player-and-the-one-place-it-is-covered).

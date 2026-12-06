@@ -1285,7 +1285,26 @@ Honest list of what is *not* solved.
     the public share page never covers it, and that the README says all of
     this where a visitor will read it. The owner's decision, 2026-11-28.
 
-13. **No formal pen test.** This is one developer's threat model, not an audit.
+13. **YouTube's player is handed the queue, not one clip.** So that a car's or
+    a lock screen's next and previous work, the player is given up to sixty
+    clip ids at a time — what is playing and what follows — where it used to
+    be given one. Nothing new in kind crosses to YouTube: clip ids, which it
+    was always sent as each was played, with no account, set name or Discogs
+    data attached, and the frame is still the one in item 8. What changes is
+    that YouTube learns the next fifty-nine a little before they play, and
+    that the app now acts on what the player reports about itself. That
+    report is read, never trusted: ids are matched against the list the app
+    gave, a list that is not that list with clips removed is ignored, and
+    nothing in it reaches the server. **Carry on in YouTube** is a plain link
+    (`rel="noopener noreferrer"`, a new tab) to an address on youtube.com that
+    YouTube does not document; it carries up to fifty of the same ids, each
+    re-checked against `^[A-Za-z0-9_-]{11}$` as the address is built, and is
+    followed only when pressed. If the address stops working, the link opens
+    one clip or an error page on youtube.com and nothing here is affected.
+    `PLAYER_OWNS_QUEUE` in `src/client/playerQueue.ts` turns the whole thing
+    off.
+
+14. **No formal pen test.** This is one developer's threat model, not an audit.
 
 ### Scanning a sleeve: what is left to a third party
 
