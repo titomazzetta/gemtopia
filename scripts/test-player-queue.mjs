@@ -658,5 +658,40 @@ check("the browser tests' player misbehaves in the ways the real one was seen to
   assert.ok(!/ENDED/.test(stub.slice(stub.indexOf("finish() {"), stub.indexOf("this.t = this.d;"))), "(4) it says 'ended' between two clips of a list");
 });
 
+/* ---------- where a visitor reads it ---------- */
+
+const readme = read("README.md");
+const threats = read("THREAT_MODEL.md");
+
+check("the README says what the player is handed, what it costs, and what was not checked", () => {
+  const section = readme.split("### The buttons outside the page: a car, a headset, the lock screen")[1]?.split("\n### ")[0] ?? "";
+  assert.ok(section.length > 1500, "the section has gone, or been cut to a line");
+  assert.match(section, /`loadPlaylist`/);
+  assert.match(section, /sixty clips/);
+  assert.equal(1 + WINDOW_AFTER, 60, "the README says sixty");
+  assert.match(section, /`PLAYER_OWNS_QUEUE`/);
+  assert.match(section, /`PICKED_PLAYS_ALONE`/);
+  assert.match(section, /What a desk could not check/, "it no longer says a phone and a car were not tried");
+  assert.match(section, /an address YouTube does\s+not document/);
+  assert.match(section, /first fifty clips/);
+  assert.equal(YOUTUBE_LIST_MAX, 50, "the README says fifty");
+});
+
+check("the README's privacy list says YouTube is told the queue ahead, and how much of it", () => {
+  const privacy = readme.split("\n## Privacy")[1]?.split("\n## ")[0] ?? "";
+  assert.match(privacy, /learns up to the next fifty-nine/);
+  assert.equal(WINDOW_AFTER, 59, "the README says fifty-nine");
+  assert.match(privacy, /clip ids, in order, nothing else/);
+});
+
+check("the threat model lists it, with its switch", () => {
+  const risks = threats.split("## 12. Residual risks")[1]?.split("\n## ")[0] ?? "";
+  const item = risks.split("**YouTube's player is handed the queue, not one clip.**")[1]?.split(/\n\d+\. \*\*/)[0] ?? "";
+  assert.ok(item.length > 400, "the item has gone from the residual risks");
+  assert.match(item, /up to sixty\s+clip ids/);
+  assert.match(item, /`PLAYER_OWNS_QUEUE`/);
+  assert.match(item, /YouTube does not document/);
+});
+
 console.log(`${ran - failed}/${ran} player queue tests passed`);
 if (failed) process.exit(1);
