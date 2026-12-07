@@ -3225,7 +3225,7 @@ export function CrateApp({
   const videoCovered = !isDesktop && current !== null && (videoTucked || pullListOpen);
   const videoToggle = videoButton(videoStage);
   const playerNotice = currentNotice(api.error, skipNotice);
-  /** The player's own list from the playing clip on: what "Carry on in YouTube" opens. */
+  /** The player's own list from the playing clip on: what "continue in YouTube" opens. */
   const youTubeQueue = useMemo(() => fromHereOn(api.playable, current?.videoId), [api.playable, current]);
   /** Whose record it is, said to someone who can't take it out of a shared set. */
   const refuseRemove = (entry: number) => {
@@ -4688,10 +4688,10 @@ export function CrateApp({
                 here) is the honest answer, and this is the way out to it.
               */}
               {current?.videoId && (
-                <div className="mt-2 space-y-2">
-                  <YouTubeLink videoId={current.videoId} />
-                  {/* And what follows it: a locked phone and a car's buttons are YouTube's app's to do. */}
-                  <YouTubeQueueLink ids={youTubeQueue} />
+                <div className="mt-2 flex gap-2">
+                  <YouTubeLink videoId={current.videoId} className="min-w-0 flex-1" />
+                  {/* And what follows it, beside it: a locked phone and a car's buttons are YouTube's app's to do. */}
+                  <YouTubeQueueLink ids={youTubeQueue} variant="beside" />
                 </div>
               )}
 

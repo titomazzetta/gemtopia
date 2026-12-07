@@ -13,6 +13,7 @@ import {
   Metronome,
   Mic,
   Next,
+  NoPreview,
   Pause,
   Play,
   Plus,
@@ -32,7 +33,7 @@ import { writeClipDrag } from "@/client/clipDrag";
 import { useFinePointer } from "@/client/useFinePointer";
 import { useLocalFlag } from "@/client/useLocalPreference";
 
-/** One empty list for "nothing to carry on with", so a default never looks like a change. */
+/** One empty list for "nothing follows", so a default never looks like a change. */
 const NO_IDS: readonly string[] = [];
 
 export function formatTime(seconds: number): string {
@@ -463,7 +464,7 @@ export function NowPlaying({
   tucked?: boolean;
   /** The player is behind the list right now — on a phone, and tucked. Nothing in it can be reached. */
   covered?: boolean;
-  /** The player's own list from the playing clip onwards, for "Carry on in YouTube". */
+  /** The player's own list from the playing clip onwards, for "continue in YouTube". */
   youTubeQueue?: readonly string[];
 }) {
   const progress = api.duration > 0 ? (api.currentTime / api.duration) * 100 : 0;
@@ -706,12 +707,6 @@ export function NowPlaying({
           )}
         </div>
 
-        {notice && (
-          <p role="status" className="rounded-sm bg-red-500/10 px-2 py-1 text-[11px] text-red-300">
-            {notice}
-          </p>
-        )}
-
         {/* Scrubber */}
         <div>
           <input
@@ -790,6 +785,23 @@ export function NowPlaying({
             <Repeat />
           </button>
         </div>
+
+        {/*
+          The player's message. Under the transport, not above it: it comes
+          and goes by itself, and a message that arrived above would move
+          Pause and Next out from under the pointer just as they were needed.
+          Amber with the same mark as the phone's bar, because it is the same
+          message: a track that can't be heard here, already dealt with.
+        */}
+        {notice && (
+          <p
+            role="status"
+            className="flex items-start gap-1.5 rounded-sm border border-amber-400/20 bg-amber-400/10 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+          >
+            <NoPreview className="mt-px h-3 w-3 shrink-0" />
+            <span className="min-w-0">{notice}</span>
+          </p>
+        )}
 
         <TempoPanel {...tempo} disabled={!current} />
 
@@ -888,13 +900,19 @@ export function NowPlaying({
             {/* The clip in YouTube itself, for the notes people keep there. */}
             <YouTubeLink videoId={current?.videoId} />
           </div>
-          {/* What's playing and what follows, in YouTube's own app: the way to a locked screen and a car's buttons. */}
-          <YouTubeQueueLink ids={youTubeQueue} />
 
-          <p className="text-center font-mono text-[10px] text-neutral-600">
-            {queueLength > 0
-              ? `${queuePosition + 1} / ${queueLength} in queue`
-              : "queue empty"}
+          {/*
+            Where the queue is counted is where the rest of it can be taken to
+            YouTube's own app — the way to a locked screen and a car's buttons.
+            A few words on a line that was already here, not another button.
+          */}
+          <p className="flex flex-wrap items-center justify-center gap-x-1.5 text-center font-mono text-[10px] text-neutral-600">
+            <span>
+              {queueLength > 0
+                ? `${queuePosition + 1} / ${queueLength} in queue`
+                : "queue empty"}
+            </span>
+            <YouTubeQueueLink ids={youTubeQueue} variant="inline" className="before:mr-1.5 before:text-neutral-700 before:content-['·']" />
           </p>
 
           {/* Beside the record it describes, linking to that record's page. */}

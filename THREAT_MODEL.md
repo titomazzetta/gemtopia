@@ -1295,7 +1295,7 @@ Honest list of what is *not* solved.
     that the app now acts on what the player reports about itself. That
     report is read, never trusted: ids are matched against the list the app
     gave, a list that is not that list with clips removed is ignored, and
-    nothing in it reaches the server. **Carry on in YouTube** is a plain link
+    nothing in it reaches the server. **Continue in YouTube** is a plain link
     (`rel="noopener noreferrer"`, a new tab) to an address on youtube.com that
     YouTube does not document; it carries up to fifty of the same ids, each
     re-checked against `^[A-Za-z0-9_-]{11}$` as the address is built, and is

@@ -43,7 +43,8 @@ function look() {
   const video = [...document.querySelectorAll("div")].find((d) => d.children.length === 0 && d.textContent === "stub video");
   const column = video?.closest("aside") ?? null;
   const notice = column?.querySelector('p[role="status"]') ?? document.querySelector("[data-player-notice]");
-  const carryOn = [...document.querySelectorAll("a")].find((a) => /Carry on in YouTube/.test(a.textContent ?? "") && a.getBoundingClientRect().height > 0);
+  // "continue in YouTube" on a desktop, "+ next 4" on a phone: one link, drawn where it fits.
+  const carryOn = [...document.querySelectorAll("a[data-youtube-queue]")].find((a) => a.getBoundingClientRect().height > 0);
   return {
     title: column?.querySelector("h2")?.textContent ?? null,
     // On a phone the bar at the bottom is what names the track.
@@ -56,7 +57,19 @@ function look() {
     calls: stub?.calls.slice() ?? [],
     loads: (stub?.loads ?? []).map((l) => ({ asked: l.asked, kept: l.kept, index: l.index, cue: l.cue })),
     notice: notice ? notice.textContent : null,
-    carryOn: carryOn ? { href: carryOn.getAttribute("href"), target: carryOn.getAttribute("target"), rel: carryOn.getAttribute("rel"), text: carryOn.textContent.replace(/\s+/g, " ").trim() } : null,
+    carryOn: carryOn
+      ? {
+          href: carryOn.getAttribute("href"),
+          target: carryOn.getAttribute("target"),
+          rel: carryOn.getAttribute("rel"),
+          text: carryOn.textContent.replace(/\s+/g, " ").trim(),
+          name: carryOn.getAttribute("aria-label"),
+          // On the line that counts the queue, and no taller than it.
+          line: carryOn.parentElement?.textContent.replace(/\s+/g, " ").trim() ?? "",
+          height: Math.round(carryOn.getBoundingClientRect().height),
+          rowHeight: Math.round(carryOn.parentElement?.getBoundingClientRect().height ?? 0),
+        }
+      : null,
   };
 }
 
@@ -176,12 +189,17 @@ export default async function run() {
 
     // What follows, as a link to YouTube itself.
     rig.ok(
-      "Carry on in YouTube: this clip and the ones after it, in order, and nothing else",
+      "continue in YouTube: this clip and the ones after it, in order, and nothing else",
       left.carryOn?.href === `https://www.youtube.com/watch_videos?video_ids=${IDS.slice(4).join(",")}`,
       left.carryOn?.href ?? "(no link)",
     );
     rig.ok("…in a new tab, saying nothing of where it came from", left.carryOn?.target === "_blank" && /noopener/.test(left.carryOn?.rel ?? "") && /noreferrer/.test(left.carryOn?.rel ?? ""), `${left.carryOn?.target} ${left.carryOn?.rel}`);
-    rig.ok("…and it says how many", /Carry on in YouTube/.test(left.carryOn?.text ?? "") && /3/.test(left.carryOn?.text ?? ""), left.carryOn?.text ?? "");
+    rig.ok("…named for what it does, and how many it takes", left.carryOn?.name === "Continue in YouTube: this clip and the next 2 clips", left.carryOn?.name ?? "");
+    rig.ok(
+      "…a few words on the line that counts the queue, not a button of its own",
+      /^5 \/ 7 in queue\s*·?\s*continue in YouTube$/.test(left.carryOn?.line ?? "") && (left.carryOn?.rowHeight ?? 99) <= 20,
+      `“${left.carryOn?.line}” · ${left.carryOn?.rowHeight}px tall`,
+    );
 
     // The last clip of the list: nothing follows, so no list to open.
     await row(page, "Illusions").click();
@@ -231,7 +249,7 @@ export default async function run() {
     const started = await page.evaluate(look);
     const kept = IDS.filter((id) => id !== IDS[2]);
     rig.ok("the player's list is the set without the clip YouTube does not have", same(started.list, kept) && inStep(started, IDS[0]), JSON.stringify(started.list));
-    rig.ok("Carry on in YouTube leaves it out too: one clip YouTube lacks would cost the whole list", started.carryOn?.href === `https://www.youtube.com/watch_videos?video_ids=${kept.join(",")}`, started.carryOn?.href ?? "(no link)");
+    rig.ok("continue in YouTube leaves it out too: one clip YouTube lacks would cost the whole list", started.carryOn?.href === `https://www.youtube.com/watch_videos?video_ids=${kept.join(",")}`, started.carryOn?.href ?? "(no link)");
 
     await car(page, "nexttrack");
     await settle(page);
@@ -385,6 +403,36 @@ export default async function run() {
     );
     rig.ok("…the bar names it", moved.barTitle === TITLE[moved.clip], `bar says “${moved.barTitle}”, that clip is “${TITLE[moved.clip] ?? "?"}”`);
     rig.ok("…and from here the lock screen's next works", moved.keys.includes("nexttrack"), moved.keys.join(" "));
+
+    // The player sheet: the list to YouTube shares the row "Open on YouTube"
+    // already had, rather than adding one.
+    await vis(page.getByRole("button", { name: "Open player" })).tap();
+    await page.waitForTimeout(700);
+    const sheet = await page.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      // By host, compared whole: a pattern would also match youtube.com.example.net.
+      const links = [...(dialog?.querySelectorAll("a") ?? [])].filter((a) => a.hostname === "www.youtube.com");
+      return links.map((a) => {
+        const b = a.getBoundingClientRect();
+        return { text: a.textContent.replace(/\s+/g, " ").trim(), href: a.getAttribute("href"), queue: a.hasAttribute("data-youtube-queue"), top: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) };
+      });
+    });
+    const single = sheet.find((l) => !l.queue);
+    const list = sheet.find((l) => l.queue);
+    const after = (moved.list?.length ?? 0) - 1;
+    rig.ok(
+      "phone sheet: “+ next” sits beside Open on YouTube, in the same row, and is as tall",
+      sheet.length === 2 && single?.text === "Open on YouTube" && list?.text === `+ next ${after}` && single.top === list.top && single.h === list.h && list.w < single.w,
+      JSON.stringify(sheet),
+    );
+    rig.ok(
+      "…and opens this clip with what follows, the way the player has them",
+      list?.href === `https://www.youtube.com/watch_videos?video_ids=${(moved.list ?? []).join(",")}`,
+      list?.href ?? "(no link)",
+    );
+    await vis(page.getByRole("button", { name: "Done" })).tap();
+    await page.waitForTimeout(400);
+
     const follows = moved.list?.[1];
     await car(page, "nexttrack");
     await settle(page);

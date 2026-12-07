@@ -59,7 +59,7 @@ the Whole list's bin and its Undo) and `car` (the buttons outside the page:
 the player handed a set from the wanted track on, next and previous and a
 clip running out followed without a new load, a clip YouTube has dropped and
 one it will not play, a track picked by hand starting alone, the list in
-place after a reload, and **Carry on in YouTube** — with the page's named
+place after a reload, and **continue in YouTube** — with the page's named
 track compared to the stub's clip after every step).
 
 The stub can be made to misbehave from a flow, which is how `phone` gets a

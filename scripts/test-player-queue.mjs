@@ -48,7 +48,7 @@ import {
   WINDOW_AFTER,
   YOUTUBE_LIST_MAX,
 } from "../src/client/playerQueue.ts";
-import { passedOverNotice, GONE_REASON } from "../src/client/playerNotice.ts";
+import { noPreviewNotice, passedOverNotice, settled, GONE_REASON } from "../src/client/playerNotice.ts";
 
 let ran = 0, failed = 0;
 const check = (name, fn) => {
@@ -380,12 +380,26 @@ check("the same list is the same list wherever it was cut from", () => {
 
 /* ---------- what the playhead says about a clip passed over ---------- */
 
+const GONE = "YouTube has no upload it will play for this one any more.";
+
 check("one clip passed over is named, with why", () => {
-  assert.equal(passedOverNotice(["Antimatter"]), `No preview for “Antimatter”. ${GONE_REASON}`);
+  assert.equal(passedOverNotice(["Antimatter"]), `No preview for “Antimatter”. ${GONE}`);
 });
 
 check("several: the first is named and the rest are counted", () => {
-  assert.equal(passedOverNotice(["Antimatter", "Mirror", "Shiva"]), `No preview for “Antimatter” and 2 more. ${GONE_REASON}`);
+  assert.equal(passedOverNotice(["Antimatter", "Mirror", "Shiva"]), `No preview for “Antimatter” and 2 more. ${GONE}`);
+});
+
+check("a notice that is held drops the player's last word, and nothing else", () => {
+  // "— skipping." is news as it happens. Six seconds later it has happened.
+  assert.equal(settled(GONE_REASON), GONE);
+  assert.equal(settled("The uploader doesn't allow this one to play outside YouTube (error 101) — skipping."), "The uploader doesn't allow this one to play outside YouTube (error 101).");
+  assert.equal(settled("Antimatter wouldn't start — the YouTube upload looks unavailable. Skipping."), "Antimatter wouldn't start — the YouTube upload looks unavailable.");
+  // A sentence with something to do in it is left whole.
+  const press = "Antimatter is ready, but this browser won't let the player start on its own. Press play on the video once and the controls will work from then on.";
+  assert.equal(settled(press), press);
+  assert.equal(settled("Skipping is in the middle — skipping. Not at the end"), "Skipping is in the middle — skipping. Not at the end");
+  assert.equal(noPreviewNotice("Lucid", "That video has been removed or made private (error 100) — skipping."), "No preview for “Lucid”. That video has been removed or made private (error 100).");
 });
 
 check("none passed over: nothing to say", () => {
@@ -393,7 +407,7 @@ check("none passed over: nothing to say", () => {
 });
 
 check("clips with no titles are still counted", () => {
-  assert.equal(passedOverNotice(["", " "]), `No preview for 2 tracks. ${GONE_REASON}`);
+  assert.equal(passedOverNotice(["", " "]), `No preview for 2 tracks. ${GONE}`);
 });
 
 /* ---------- the one address ---------- */
@@ -630,13 +644,36 @@ check("the tempo evidence is thrown away for a track the player moved to by itse
   assert.match(effect[0], /setTapCount\(0\);/);
 });
 
-check("'Carry on in YouTube' is built from the player's own list, opens elsewhere, and says nothing of where it came from", () => {
+check("'continue in YouTube' is built from the player's own list, opens elsewhere, and says nothing of where it came from", () => {
   assert.match(app, /const youTubeQueue = useMemo\(\(\) => fromHereOn\(api\.playable, current\?\.videoId\), \[api\.playable, current\]\);/);
   const component = link.split("export function YouTubeQueueLink")[1] ?? "";
   assert.match(component, /youTubeListUrl\(ids\)/);
-  assert.match(component, /target="_blank"/);
-  assert.match(component, /rel="noopener noreferrer"/);
+  assert.match(component, /target: "_blank",/);
+  assert.match(component, /rel: "noopener noreferrer",/);
+  assert.equal((component.match(/\{\.\.\.shared\}/g) ?? []).length, 2, "one of its two shapes does not carry the address, the new tab and the rel");
   assert.match(component, /if \(!list \|\| list\.sent < 2\) return null;/, "one clip is 'Open on YouTube' already");
+});
+
+check("it takes no room of its own: an aside to what was already there, never a row", () => {
+  const player = read("src/components/NowPlaying.tsx");
+  // A desktop: on the line that counts the queue.
+  const line = player.match(/<p className="[^"]*font-mono[^"]*">\s*<span>\s*\{queueLength > 0[\s\S]*?<\/p>/);
+  assert.ok(line, "the queue line has gone");
+  assert.match(line[0], /<YouTubeQueueLink ids=\{youTubeQueue\} variant="inline"/);
+  assert.equal((player.match(/<YouTubeQueueLink/g) ?? []).length, 1);
+  // A phone: in the row "Open on YouTube" already had.
+  assert.match(app, /<div className="mt-2 flex gap-2">\s*<YouTubeLink videoId=\{current\.videoId\} className="min-w-0 flex-1" \/>[\s\S]{0,200}?<YouTubeQueueLink ids=\{youTubeQueue\} variant="beside" \/>\s*<\/div>/);
+  assert.equal((app.match(/<YouTubeQueueLink/g) ?? []).length, 1);
+});
+
+check("the desktop player's message is under the transport, so Pause and Next stay where they were", () => {
+  const player = read("src/components/NowPlaying.tsx");
+  const transport = player.indexOf('title="Next (→)"');
+  const message = player.indexOf("{notice && (");
+  const tempo = player.indexOf("<TempoPanel {...tempo}");
+  assert.ok(transport !== -1 && message !== -1 && tempo !== -1);
+  assert.ok(transport < message && message < tempo, "the message is drawn above the transport again");
+  assert.equal(player.split("{notice && (").length - 1, 1);
 });
 
 check("the share page's player is not part of this", () => {
