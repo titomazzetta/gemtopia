@@ -54,7 +54,7 @@ export function YouTubeLink({
 }
 
 /**
- * "Carry on in YouTube": what is playing and what follows it, opened as a
+ * "Continue in YouTube": what is playing and what follows it, opened as a
  * list on YouTube itself.
  *
  * For what a player inside a web page cannot do. A phone pauses it when the
@@ -63,27 +63,56 @@ export function YouTubeLink({
  *
  * The ids are the player's own list from the playing clip onwards
  * (client/playerQueue.ts says why it must be that list and no other). Nothing
- * is drawn for a single clip — "Open on YouTube" above is already that link.
+ * is drawn for a single clip — "Open on YouTube" is already that link.
+ *
+ * It is the second thing you might want from YouTube, not the first, so it is
+ * drawn as an aside to something that was already there and takes no room of
+ * its own: `beside` is a short button that shares a row with "Open on
+ * YouTube" ("+ next 4"); `inline` is a few words on the line that counts the
+ * queue.
  */
-export function YouTubeQueueLink({ ids, className = "" }: { ids: readonly string[]; className?: string }) {
+export function YouTubeQueueLink({
+  ids,
+  variant,
+  className = "",
+}: {
+  ids: readonly string[];
+  variant: "beside" | "inline";
+  className?: string;
+}) {
   const list = ids.length > 1 ? youTubeListUrl(ids) : null;
   if (!list || list.sent < 2) return null;
-  const capped = list.sent < list.total;
+  const after = list.sent - 1;
+  const clips = after === 1 ? "clip" : "clips";
+  const left = list.total - list.sent;
+  const says =
+    `Opens this clip and the next ${after} as a list on YouTube — in its app, if you have it.` +
+    (left > 0 ? ` A list there holds ${list.sent}; ${left} more follow here.` : "");
+  const shared = {
+    href: list.url,
+    target: "_blank",
+    rel: "noopener noreferrer",
+    title: says,
+    "aria-label": `Continue in YouTube: this clip and the next ${after} ${clips}`,
+    "data-youtube-queue": "",
+  } as const;
+  if (variant === "beside") {
+    return (
+      <a
+        {...shared}
+        className={`flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-ink-700 bg-ink-850 px-3 py-2 text-xs font-medium tabular-nums text-neutral-400 hover:border-ink-600 hover:text-white ${className}`}
+      >
+        + next {after}
+      </a>
+    );
+  }
   return (
     <a
-      href={list.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={
-        capped
-          ? `Opens this clip and the next ${list.sent - 1} as a list on YouTube. A list there holds ${list.sent}; ${list.total - list.sent} more follow here.`
-          : `Opens this clip and the ${list.sent - 1} after it as a list on YouTube, in its app if you have it. With Premium it plays with the screen off.`
-      }
-      className={`flex w-full items-center justify-center gap-1.5 rounded-md border border-ink-700 bg-ink-850 py-2 text-xs font-medium text-neutral-300 hover:border-ink-600 hover:text-white ${className}`}
+      {...shared}
+      className={`inline-flex items-center gap-1 text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline ${className}`}
     >
-      <ExternalIcon className="h-3.5 w-3.5" />
-      Carry on in YouTube
-      <span className="font-mono text-[11px] tabular-nums text-neutral-500">{list.sent} clips</span>
+      continue in YouTube
+      <ExternalIcon className="h-2.5 w-2.5" />
     </a>
   );
 }

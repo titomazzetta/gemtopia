@@ -363,7 +363,7 @@ export function youTubeListUrl(ids: readonly string[]): { url: string; sent: num
 }
 
 /**
- * The player's list from the clip that is playing onwards: what "carry on in
+ * The player's list from the clip that is playing onwards: what "continue in
  * YouTube" should open. Empty when the clip is not in the list — the player
  * holds a single clip, or has not said what it kept yet.
  */

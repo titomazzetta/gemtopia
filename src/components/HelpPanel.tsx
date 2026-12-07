@@ -104,11 +104,11 @@ export const HELP: ReadonlyArray<Section> = [
         and each photo becomes a card to confirm, hear (tap a track; <b>Back to shuffle</b> returns you),
         tick tracks on, and add to the set in photo order, or to your collection or wantlist. Search has
         an <b>Artist</b> field for an artist&apos;s records alone, the heart on a result is filled when the
-        record is already on your wantlist (press it again to take it off), and <b>Open on YouTube</b> on the
-        player opens the clip itself. <b>Next and previous on a car, a headset or the lock screen</b> work
-        in a set, after a shuffle, and from the second track when you picked one by hand — a picked track
-        starts at once, by itself. <b>Carry on in YouTube</b> opens what&apos;s playing and what follows as a
-        list on YouTube itself. Leave the app and come back and it <b>picks up where you left off</b>:
+        record is already on your wantlist (press it again to take it off). <b>Open on YouTube</b> on the
+        player opens the clip itself, and <b>{fine ? "continue in YouTube" : "+ next"}</b> opens it with what
+        follows, as a list. <b>Next
+        and previous on a car, a headset or the lock screen</b> work in a set and after a shuffle, and from
+        the second track when you picked one by hand. Leave the app and come back and it <b>picks up where you left off</b>:
         the set open, the clip cued where it was (tap play), the search as you left it. <b>Duplicate</b> gives you a private copy
         of any playlist you&apos;re on, shared ones included, to rework without touching the original;
         <b>Merge into…</b> adds everything in a playlist to another one and keeps the first; a

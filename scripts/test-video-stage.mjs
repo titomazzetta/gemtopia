@@ -100,7 +100,10 @@ check("a skipped clip is named, with the player's own reason and its error code"
   const { message } = describePlaybackError(100);
   const notice = noPreviewNotice("Antimatter", message);
   assert.match(notice, /^No preview for “Antimatter”\. /);
-  assert.ok(notice.endsWith(message), "the reason was changed on the way");
+  // The player's own sentence, less the "— skipping." it ends on: held for
+  // six seconds, that has already happened (playerNotice.ts, settled).
+  assert.equal(notice, "No preview for “Antimatter”. That video has been removed or made private (error 100).");
+  assert.ok(message.startsWith(notice.slice("No preview for “Antimatter”. ".length, -1)), "the reason was changed on the way");
   assert.match(notice, /error 100/);
 });
 
@@ -115,7 +118,8 @@ check("every reason the player skips for makes a notice that starts the same way
 check("a reason that already names the track is not given the name twice", () => {
   const stall = describeStall("Antimatter", true);
   const notice = noPreviewNotice("Antimatter", stall);
-  assert.equal(notice, `No preview. ${stall}`);
+  assert.equal(notice, "No preview. Antimatter wouldn't start — the YouTube upload looks unavailable.");
+  assert.ok(stall.startsWith(notice.slice("No preview. ".length)), "the reason was changed on the way");
   assert.equal(notice.split("Antimatter").length - 1, 1);
 });
 

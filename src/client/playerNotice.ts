@@ -18,16 +18,33 @@ export const GONE_REASON = "YouTube has no upload it will play for this one any 
 
 /**
  * Several clips passed over at once: name the first, count the rest.
- * "No preview for “Antimatter” and 2 more. YouTube has no upload …"
+ * "No preview for “Antimatter” and 2 more. YouTube has no upload it will play
+ * for this one any more."
  */
 export function passedOverNotice(titles: readonly string[]): string | null {
   const names = titles.map((t) => t.trim()).filter((t) => t !== "");
   if (titles.length === 0) return null;
   const first = names[0];
   const more = titles.length - 1;
-  if (first === undefined) return `No preview for ${titles.length} tracks. ${GONE_REASON}`;
+  const why = settled(GONE_REASON);
+  if (first === undefined) return `No preview for ${titles.length} tracks. ${why}`;
   const who = more > 0 ? `“${first}” and ${more} more` : `“${first}”`;
-  return `No preview for ${who}. ${GONE_REASON}`;
+  return `No preview for ${who}. ${why}`;
+}
+
+/**
+ * The player's sentence, less the word it ends on as it goes: "— skipping."
+ *
+ * Said by the player, that word is news. Held for six seconds, it is not: by
+ * the time the notice is read the skip has happened, and on a phone those two
+ * words were a third line of a bar that is better at two. Nothing else is
+ * touched — the error code a bug report needs is still there.
+ */
+export function settled(reason: string): string {
+  return reason
+    .trim()
+    .replace(/\s+—\s+skipping\.$/i, ".")
+    .replace(/\.\s+Skipping\.$/, ".");
 }
 
 /** Long enough to read two lines on a phone held in one hand; short enough to be gone by the next skip. */
@@ -35,15 +52,16 @@ export const SKIP_NOTICE_MS = 6_000;
 
 /**
  * "No preview for “Antimatter”. That video has been removed or made private
- * (error 100) — skipping."
+ * (error 100)."
  *
- * The reason is the player's own sentence, unchanged, so the error code a bug
- * report needs is still in it. A reason that already names the track (the
- * stall message does) is not given the name twice.
+ * The reason is the player's own sentence — less its last word, "skipping",
+ * which has happened by the time this is read (`settled`) — so the error code
+ * a bug report needs is still in it. A reason that already names the track
+ * (the stall message does) is not given the name twice.
  */
 export function noPreviewNotice(title: string, reason: string): string {
   const name = title.trim();
-  const why = reason.trim();
+  const why = settled(reason);
   if (name === "" || why.includes(name)) return why === "" ? "No preview." : `No preview. ${why}`;
   return why === "" ? `No preview for “${name}”.` : `No preview for “${name}”. ${why}`;
 }

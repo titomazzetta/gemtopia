@@ -777,10 +777,11 @@ to the player with the track after it. A set, a shuffle, and the track that was
 on when you reloaded are handed over straight away, so the buttons work from
 the first track.
 
-**Carry on in YouTube**, under the player, opens what is playing and what
-follows as a list on YouTube itself — where a Premium member's phone keeps
-playing with the screen off, which a player inside a web page cannot do. It is
-a link and nothing more: `youtube.com/watch_videos`, an address YouTube does
+**Continue in YouTube** opens what is playing and what follows as a list on
+YouTube itself — where a Premium member's phone keeps playing with the screen
+off, which a player inside a web page cannot do. It takes no room of its own:
+on a desktop it is a few words on the line that counts the queue, on a phone a
+short **+ next 4** beside *Open on YouTube*. It is a link and nothing more: `youtube.com/watch_videos`, an address YouTube does
 not document. It keeps the first fifty clips, and one clip YouTube has no
 upload for makes it discard the whole list (both seen, 2026-12-05) — so the
 link is built only from the player's own list, which has those clips taken out
@@ -1338,7 +1339,7 @@ npm run test:share-card # 13 — what a pasted share link shows a chat, and wher
 npm run test:notices    # 9 — Discogs' two notices: the wording, the screens, the link targets, never nofollow
 npm run test:storage    # 12 — asking the browser to keep the crate: when to ask, when to wait, what to claim
 npm run test:video-stage # 38 — where a phone puts the player, the one switch that turns it off, what the playhead says
-npm run test:player-queue # 72 — handing YouTube's player the queue: what goes over, what its answers mean, and the order the hook must keep
+npm run test:player-queue # 75 — handing YouTube's player the queue: what goes over, what its answers mean, and the order the hook must keep
 npm run test:search-play # 7
 npm run test:invites    # 28
 npm run test:manifest   # 8
@@ -1347,10 +1348,10 @@ npm run test:collab-view # 11
 npm run test:chat       # 40
 npm run test:audit-gate # 15
 npm run test:envelope   # 21 — chat encryption: tamper, AAD, rotation
-npm run test:db-tls     # 11 — 1,068 offline in all
+npm run test:db-tls     # 11 — 1,071 offline in all
 npm run test:source-text # every tracked text file, for hidden characters
 npm run test:api        # 216 checks, needs a running server + Postgres
-npm run e2e             # 235 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
+npm run e2e             # 238 checks in a real Chromium, Discogs and YouTube faked — see e2e/README.md
 npm run typecheck
 npm run lint
 npm run audit:ci
@@ -1493,15 +1494,16 @@ before a change goes up ([e2e/README.md](./e2e/README.md)).
 - Tab audio capture is Chromium-only; others get mic capture or tap tempo.
 - Jungle/DnB tempo often reads at half — use ÷2 / ×2, or tap it.
 - Clips that are private, deleted, or region-blocked on YouTube auto-skip after ~1s.
-  The player says which track and why for six seconds, on a phone in the bar
-  at the bottom.
+  The player says which track and why for six seconds — on a phone in the bar
+  at the bottom, on a desktop under the transport, where it moves nothing you
+  were about to press.
 - Next and previous from a car, a headset or the lock screen work once the
   player has a list: at once in a set, after a shuffle and after a reload;
   from the following track when you picked one by hand. *Previous* goes back
   through what has played since, and at the track you picked it starts that
   track again. Not yet tried on a phone in a car — see
   [The buttons outside the page](#the-buttons-outside-the-page-a-car-a-headset-the-lock-screen).
-- **Carry on in YouTube** uses an address YouTube doesn't document; it could
+- **Continue in YouTube** uses an address YouTube doesn't document; it could
   stop working, and it takes fifty clips at a time.
 - On a phone a set's list covers the YouTube player, which YouTube's embed
   rules don't allow — a decision, with its switch, described under
